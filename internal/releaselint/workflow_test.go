@@ -24,8 +24,11 @@ func TestReleaseWorkflowCredentialGate(t *testing.T) {
 	upload := regexp.MustCompile(`^actions/upload-artifact@[a-f0-9]{40}$`)
 	needs := regexp.MustCompile(`(?m)^    needs:\s*(?:preflight|\[\s*(?:[\w-]+\s*,\s*)*preflight\s*(?:,\s*[\w-]+\s*)*\])\s*$`)
 	jobIf := regexp.MustCompile(`(?m)^    if:`)
-	write := regexp.MustCompile(`(?m)\b(?:contents:\s*write|permissions:\s*write-all)\b`)
+	// Any mention fails closed: quoting or a different spelling must not hide write access.
+	write := regexp.MustCompile(`(?i)\bwrite\b`)
 	comment := regexp.MustCompile(`(?m)^[ \t]*#.*$`)
+	// The job that uploads the package for the signing job must hold no credentials at all.
+	anySecret := regexp.MustCompile(`(?i)\bsecrets\b`)
 
 	releaseFound := false
 	for _, file := range files {
@@ -61,7 +64,7 @@ func TestReleaseWorkflowCredentialGate(t *testing.T) {
 		if action.MatchString(header) {
 			t.Error("release.yml uses an action outside its jobs")
 		}
-		gated, preflight := 0, false
+		gated, preflight, uploads := 0, false, false
 		bodies := job.Split(jobs, -1)
 		// Every job must be one this test reads; anything else could hide an unchecked action.
 		if strings.TrimSpace(bodies[0]) != "" || len(jobLevel.FindAllString(jobs, -1)) != len(bodies)-1 {
@@ -72,13 +75,19 @@ func TestReleaseWorkflowCredentialGate(t *testing.T) {
 			if name == "preflight" {
 				preflight = true
 				if environment.MatchString(body) || secret.MatchString(body) || write.MatchString(body) {
-					t.Error("preflight must not have release credentials or contents write access")
+					t.Error("preflight must not have release credentials or write access")
 				}
 			}
 			gate := environment.FindStringSubmatch(body)
 			for _, use := range action.FindAllStringSubmatch(body, -1) {
 				if !checkout.MatchString(use[1]) && (gate != nil || !upload.MatchString(use[1])) {
 					t.Errorf("%s uses %q: only SHA-pinned actions/checkout, or actions/upload-artifact in a job without release access", name, use[1])
+				}
+				if upload.MatchString(use[1]) {
+					uploads = true
+					if anySecret.MatchString(body) || write.MatchString(body) {
+						t.Errorf("%s uploads an artifact for the signing job, so it must have no secrets or write access", name)
+					}
 				}
 			}
 			if gate != nil {
@@ -89,6 +98,9 @@ func TestReleaseWorkflowCredentialGate(t *testing.T) {
 			} else if secret.MatchString(body) || write.MatchString(body) {
 				t.Errorf("%s has release access without the environment gate", name)
 			}
+		}
+		if uploads && anySecret.MatchString(header) {
+			t.Error("release.yml exposes secrets to every job, including the upload job")
 		}
 		if !preflight || gated != 1 || write.MatchString(header) || secret.MatchString(header) || environment.MatchString(header) {
 			t.Error("release.yml must have a read-only preflight and exactly one release-gated job")
