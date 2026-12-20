@@ -1,0 +1,66 @@
+# Cantrip
+
+Cantrip turns speech into text on Apple Silicon Macs and Hyprland desktops. Press a shortcut to start recording, then press it again to transcribe and insert the text. Cantrip recognizes speech on your device by default, without an account. It does not transcribe live as you speak.
+
+![Teal, violet and gold Northern Lights glow across the top of a black screen](docs/images/northern-lights-demo.png)
+
+*Northern Lights, one of 17 voice-reactive styles. Captured from the running Linux overlay with synthetic audio.*
+
+## Install and set up
+
+### macOS
+
+Requires Apple Silicon and macOS 14 (Sonoma) or later.
+
+```sh
+brew install --cask idle-hands-llc/tap/cantrip
+```
+
+Open **Cantrip** from Applications. Setup walks you through Microphone and Accessibility permissions, the editable shortcut, the first model download and loading, and starting Cantrip at login. If a step fails, follow the prompt and choose **Retry**. The menu bar's **Setup** item reopens setup. Homebrew puts `cantrip` on your PATH.
+
+### Linux
+
+Requires an x86-64 Arch-based system, Hyprland **0.56.2 or later** with a **Lua** config, a user systemd session, and a working default microphone via PulseAudio or PipeWire's PulseAudio compatibility layer. Omarchy is optional.
+
+```sh
+yay -S cantrip
+cantrip setup
+```
+
+Run setup in your Hyprland session, without `sudo`. Launching **Cantrip** from the application menu or running `cantrip` without arguments also starts or resumes first run. Wait for the recognizer to download and load. Setup asks before adding the shortcut include to Hyprland or adding the Omarchy bar widget. If you decline the include, follow the printed instructions to bind the shortcut yourself. Rerun `cantrip setup` to retry an incomplete step.
+
+Both platforms need internet access for the initial dependency and model downloads. See [Linux setup help](docs/usage.md#linux-setup-and-troubleshooting) or [Mac setup help](docs/usage.md#mac-setup-and-troubleshooting) if setup stalls.
+
+## First dictation
+
+1. Focus a scratch editor. Press **Ctrl+Space** (or the shortcut you chose) and speak a short sentence. Press the shortcut again to stop.
+2. Keep that field focused until text arrives. Cantrip targets the window focused when you stop and does not submit the text.
+3. Press **Escape** to cancel on Mac or on Hyprland when plain Escape is available. `cantrip cancel` also cancels without pasting.
+
+If insertion is unclear, check the field before pasting again. `cantrip copy` copies the full last successful transcript. [`cantrip retry`](docs/usage.md#recordings-and-retry) retries the newest unresolved recording with your **current** recognition and cleanup settings; it copies the result instead of pasting.
+
+## Upgrade or remove
+
+- **Mac:** While idle, run `brew upgrade --cask idle-hands-llc/tap/cantrip`, then reopen Cantrip. Homebrew quits the app during replacement. `cantrip restart` relaunches a running app or opens it if stopped.
+- **Linux:** Upgrade with your normal `yay` system update, then run `cantrip restart` while idle (or sign out and back in). Existing services and the Omarchy panel may be running the old version until then.
+
+Upgrades preserve setup. Cantrip will tell you if a new version needs a setup change. `cantrip restart` refuses while a dictation is in progress; finish or cancel it first.
+
+To remove Cantrip, run **`cantrip setup --remove` first**. On Linux, also remove the `dofile(...)` line if setup prints one, then reload Hyprland. Remove the package with `brew uninstall --cask idle-hands-llc/tap/cantrip` on Mac or `yay -R cantrip` on Linux. Normal removal keeps your settings, recordings and model caches; see [uninstall and retained data](docs/usage.md#uninstall).
+
+## Privacy and limitations
+
+- **Local by default:** Fresh setup uses on-device recognition, an empty custom vocabulary, and no text cleanup. Once the model is ready, dictation can run offline. Cantrip preserves existing routing: configured remote recognition may send audio and optional remote cleanup may send text, including on retry. [Verify the running daemon's route](docs/usage.md#verify-the-running-daemons-route) if you aren't sure.
+- **Local retention:** Cantrip keeps up to five completed recordings that reached recognition, including successes. They have no time expiry. There is no transcript history, but runtime state can contain the last full transcript. See [retention and erasure](docs/usage.md#erasing-private-data).
+- **Insertion is best effort:** Cantrip can't distinguish fields in one window. On Linux it only restores plain-text clipboard content and refuses to replace an unreadable or image-only clipboard during automatic paste. See [paste and clipboard limits](docs/usage.md#paste-and-clipboard-limits).
+- **Custom themes:** Both platforms accept [local GLSL themes](docs/usage.md#custom-themes-on-linux-and-macos). They are trusted GPU code, not sandboxed. Authoring requires additional tools; a graphics driver may reject a compiled theme even after validation.
+
+## Build from source
+
+Contributors can use `make setup` and `make update` from a clean `main` checkout in a desktop session. Both platforms need Go (see [go.mod](go.mod)), Make, Git and `jq`. On Linux install the [package runtime dependencies](packaging/aur/PKGBUILD) and Qt 6 Shader Tools (`qsb`). On macOS build natively with Swift **6.2 or later** (Xcode **26 or later**) and a macOS SDK; source setup uses a local signing identity, not Developer ID. See [source-build details](docs/usage.md#source-builds).
+
+## Credits
+
+Cantrip uses NVIDIA's Parakeet TDT 0.6B v3 model, converted for Core ML by FluidInference and for ONNX by Ivan Stupakov. [FluidAudio](https://github.com/FluidInference/FluidAudio) and [ONNX ASR](https://github.com/istupakov/onnx-asr) power local recognition. The Linux glow uses [Quickshell](https://quickshell.org/), and Cantrip can integrate with the [Omarchy](https://omarchy.org/) bar.
+
+[Usage guide](docs/usage.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Security](SECURITY.md)

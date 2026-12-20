@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+main() {
+  local repo cwd='' file
+  if [[ $1 == -C ]]; then cwd=$2; shift 2; fi
+  case $1 in
+    rev-parse)
+      [[ $# == 3 && $2 == --verify && $3 == HEAD ]]
+      printf '%s\n' "$APPROVED_COMMIT"
+      ;;
+    ls-remote)
+      local ref="refs/tags/$RELEASE_FIXTURE_TAG"
+      [[ $# == 4 && $2 == origin && $3 == "$ref" && $4 == "$ref^{}" ]]
+      printf 'git ls-remote resolve %s\n' "$ref" >> "$COMMAND_LOG"
+      printf '%s' "$REMOTE_TAG_REFS"
+      ;;
+    clone)
+      shift
+      if [[ $1 == -- ]]; then shift; fi
+      case $1 in
+        *homebrew-tap*) repo=tap ;;
+        *aur.archlinux.org*) repo=aur ;;
+        *) exit 2 ;;
+      esac
+      mkdir "$2"
+      printf '%s\n' "$repo" > "$2/repo"
+      ;;
+    push)
+      repo=$(cat "$cwd/repo")
+      case $repo in
+        tap) cmp "$RELEASE_FIXTURE/cantrip.rb" "$cwd/Casks/cantrip.rb" ;;
+        aur)
+          for file in PKGBUILD .SRCINFO cantrip.install; do
+            cmp "$RELEASE_FIXTURE/$file" "$cwd/$file"
+          done
+          ;;
+      esac
+      printf 'git push %s\n' "$repo" >> "$COMMAND_LOG"
+      [[ $repo != tap || ${FAIL_TAP_PUSH:-0} != 1 ]]
+      ;;
+  esac
+}
+
+main "$@"

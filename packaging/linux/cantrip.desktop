@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Cantrip
+Comment=Set up Cantrip voice dictation
+Exec=cantrip
+Terminal=true
+Categories=Utility;Accessibility;

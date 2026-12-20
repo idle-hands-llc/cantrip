@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+main() {
+  local pattern='' dir=''
+  if [[ $1 == api ]]; then
+    if [[ $2 == *"${PR_COMMIT:?}"* ]]; then printf '%s\n' '- #42 Prepare release'; fi
+    return
+  fi
+  printf 'gh %s\n' "$*" >> "$COMMAND_LOG"
+  case $2 in
+    upload) [[ ${FAIL_UPLOAD:-0} != 1 ]] ;;
+    download)
+      while (($#)); do
+        case $1 in
+          --pattern) pattern=$2 ;;
+          --dir) dir=$2 ;;
+        esac
+        shift
+      done
+      if [[ ${CORRUPT_DOWNLOAD:-0} == 1 ]]; then
+        printf 'bad zip\n' > "$dir/$pattern"
+      else
+        cp "$RELEASE_FIXTURE/$pattern" "$dir/$pattern"
+      fi
+      ;;
+  esac
+}
+
+main "$@"

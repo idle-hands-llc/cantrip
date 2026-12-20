@@ -1,0 +1,9 @@
+bin/
+*.qsb
+*.bak
+*.pyc
+__pycache__/
+.scratch/
+.DS_Store
+macos/.build/
+macos/build/

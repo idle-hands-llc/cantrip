@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+case $(cut -d ' ' -f1 "${@: -1}") in
+  github.com) printf '%s\n' '256 SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU (ED25519)' ;;
+  aur.archlinux.org) printf '%s\n' '256 SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4 (ED25519)' ;;
+esac

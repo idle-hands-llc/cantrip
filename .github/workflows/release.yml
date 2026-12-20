@@ -1,0 +1,90 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      commit: ${{ steps.preflight.outputs.commit }}
+      candidate: ${{ steps.preflight.outputs.candidate }}
+      source_sha: ${{ steps.aur.outputs.source_sha }}
+      pkgbuild: ${{ steps.aur.outputs.pkgbuild }}
+      srcinfo: ${{ steps.aur.outputs.srcinfo }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: preflight
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: bash scripts/release/preflight.sh "$TAG" CHANGELOG.md
+      - id: aur
+        if: steps.preflight.outputs.candidate == 'false'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bash scripts/release/prepare-aur.sh "$TAG"
+
+  release:
+    needs: preflight
+    environment: release
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.commit }}
+          persist-credentials: false
+      - name: Set release output directory
+        run: printf 'OUTPUT=%s/cantrip-release\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Build, sign, notarize and render
+        env:
+          SOURCE_SHA256: ${{ needs.preflight.outputs.source_sha }}
+          RELEASE_DEVELOPER_ID_P12: ${{ secrets.RELEASE_DEVELOPER_ID_P12 }}
+          RELEASE_DEVELOPER_ID_PASSWORD: ${{ secrets.RELEASE_DEVELOPER_ID_PASSWORD }}
+          RELEASE_NOTARY_KEY_BASE64: ${{ secrets.RELEASE_NOTARY_KEY_BASE64 }}
+          RELEASE_NOTARY_KEY_ID: ${{ secrets.RELEASE_NOTARY_KEY_ID }}
+          RELEASE_NOTARY_ISSUER_ID: ${{ secrets.RELEASE_NOTARY_ISSUER_ID }}
+        run: bash scripts/release/build.sh "$TAG" "$GITHUB_RUN_NUMBER" CHANGELOG.md "$OUTPUT"
+      - name: Publish candidate
+        if: needs.preflight.outputs.candidate == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release/publish.sh "$TAG" "$OUTPUT"
+      - name: Verify AUR metadata
+        if: needs.preflight.outputs.candidate == 'false'
+        env:
+          PKGBUILD: ${{ needs.preflight.outputs.pkgbuild }}
+          SRCINFO: ${{ needs.preflight.outputs.srcinfo }}
+        run: |
+          set -euo pipefail
+          : "${PKGBUILD:?}" "${SRCINFO:?}"
+          printf '%s' "$PKGBUILD" | base64 -D | cmp - "$OUTPUT/PKGBUILD"
+          printf '%s' "$SRCINFO" | base64 -D > "$OUTPUT/.SRCINFO"
+      - name: Publish stable release and channels
+        if: needs.preflight.outputs.candidate == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAP_SSH_KEY: ${{ secrets.RELEASE_TAP_SSH_KEY }}
+          RELEASE_AUR_SSH_KEY: ${{ secrets.RELEASE_AUR_SSH_KEY }}
+        run: bash scripts/release/publish.sh "$TAG" "$OUTPUT"

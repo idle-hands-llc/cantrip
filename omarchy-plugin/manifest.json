@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "idlehands.cantrip",
+  "name": "Cantrip",
+  "version": "1.0.0",
+  "author": "Idle Hands LLC",
+  "description": "Local voice-to-text status, Omarchy-themed soundwave flavors, and quick config in the Omarchy bar.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Cantrip",
+    "description": "Voice-to-text controls and status for Cantrip's local CPU recognizer",
+    "category": "Audio",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

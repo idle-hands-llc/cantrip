@@ -1,0 +1,14 @@
+[Unit]
+Description=cantrip local ONNX Parakeet ASR server (offline speech-to-text)
+StartLimitIntervalSec=2min
+StartLimitBurst=3
+
+[Service]
+Type=simple
+Environment=UV_PROJECT_ENVIRONMENT=%C/cantrip/asr-venv
+ExecStart="@UV_BIN@" run --locked --project "@PREFIX@/lib/cantrip/local-asr" python -B "@PREFIX@/lib/cantrip/local-asr/server.py"
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

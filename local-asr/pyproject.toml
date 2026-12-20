@@ -1,0 +1,14 @@
+[project]
+name = "cantrip-local-asr"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["onnx-asr[cpu,hub]"]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')"]
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true

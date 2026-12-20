@@ -1,0 +1,26 @@
+pkgname=cantrip
+pkgver=@PKGVER@
+_version=@VERSION@
+pkgrel=1
+pkgdesc='Voice-to-text dictation with local speech recognition'
+arch=('x86_64')
+url='https://github.com/idle-hands-llc/cantrip'
+license=('MIT')
+depends=('bash' 'coreutils' 'curl' 'glibc' 'hyprland>=0.56.2' 'jq' 'libnotify' 'libpulse'
+         'python' 'quickshell' 'systemd' 'uv' 'wl-clipboard' 'wtype')
+makedepends=('go' 'qt6-shadertools')
+install=cantrip.install
+source=("$pkgname-$_version.tar.gz::@SOURCE_URL@")
+sha256sums=('@SOURCE_SHA256@')
+
+build() {
+  cd "$srcdir/$pkgname-$_version" || return
+  export CGO_CPPFLAGS="$CPPFLAGS" CGO_CFLAGS="$CFLAGS" CGO_CXXFLAGS="$CXXFLAGS" CGO_LDFLAGS="$LDFLAGS"
+  export GOFLAGS='-buildmode=pie -mod=readonly -modcacherw'
+  make build QSB=/usr/lib/qt6/bin/qsb
+}
+
+package() {
+  cd "$srcdir/$pkgname-$_version" || return
+  make install DESTDIR="$pkgdir" PREFIX=/usr
+}

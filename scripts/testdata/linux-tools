@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# Isolated Make/setup fixture; dispatch by the command name under the fake PATH.
+set -eu
+marked() { [[ -e $HOME/$1/.marker ]]; }
+case ${0##*/} in
+  go|qsb|systemctl|systemd-run|pactl|hyprctl|journalctl|curl|cantrip|uname|omarchy|omarchy-shell|omarchy-restart-shell)
+    printf '%s\n' "${0##*/} $*" >>"$HOME/calls" ;;
+esac
+case ${0##*/} in
+  uname) echo Linux ;;
+  go)
+    if [[ $1 == run && $2 == ./cmd/glow-shader ]]; then
+      # Emulate the build-only Go command delegating to qsb.
+      exec "$CANTRIP_QSB" -o "$3" overlay/shell.qml
+    fi
+    while [[ $1 != -o ]]; do shift; done
+    install -D -m755 "$HOME/test-cantrip" "$2"
+    if marked became-busy; then mkdir -p "$HOME/busy"; touch "$HOME/busy/.marker"; fi
+    ;;
+  qsb)
+    while [[ $1 != -o ]]; do shift; done
+    install -D "$3" "$2"
+    ;;
+  systemctl)
+    [[ $1 == --user ]]; shift
+    case $1 in
+      show-environment)
+        printf 'PATH=%s\nHYPRLAND_INSTANCE_SIGNATURE=%s\n' "$PATH" "$HYPRLAND_INSTANCE_SIGNATURE"
+        if ! marked bad-environment; then printf 'WAYLAND_DISPLAY=%s\n' "$WAYLAND_DISPLAY"; fi
+        ;;
+      show)
+        case $* in
+          *InvocationID*) if ! marked no-unit-invocation; then echo fake-invocation; fi ;;
+          *MainPID*) echo 10 ;;
+          *FragmentPath*)
+            path=$HOME/.config/systemd/user/${!#}
+            if [[ -L $path ]]; then readlink "$path"; fi
+            ;;
+          *cantrip-asr.service*)
+            if [[ -f $HOME/asr-running ]] && { marked bad-model || marked failed-asr; }; then echo failed
+            elif [[ -f $HOME/asr-running ]] && ! marked inactive-asr; then echo active; else echo inactive; fi
+            ;;
+          *cantrip.service*)
+            if marked crash-loop; then echo activating
+            elif marked busy || marked unreachable || [[ -f $HOME/daemon-running ]]; then echo active; else echo inactive; fi
+            ;;
+          *) echo inactive ;;
+        esac
+        ;;
+      restart)
+        case $* in
+          *cantrip-asr.service*) touch "$HOME/asr-running"; rm -f "$HOME/failed-asr/.marker" ;;
+          *cantrip.service*) if marked activation-fails; then exit 1; fi; touch "$HOME/daemon-running" ;;
+        esac
+        ;;
+      is-active)
+        case ${!#} in
+          cantrip-asr.service) [[ -f $HOME/asr-running ]] && ! marked inactive-asr && ! marked failed-asr && ! marked bad-model ;;
+          cantrip-overlay.service) [[ -f $HOME/daemon-running ]] ;;
+          *) exit 3 ;;
+        esac
+        ;;
+      is-enabled) [[ -f $HOME/${!#}.enabled ]] ;;
+      disable)
+        shift 2
+        for unit; do rm -f "$HOME/.config/systemd/user/$unit" "$HOME/$unit.enabled"; done
+        rm -f "$HOME/asr-running" "$HOME/daemon-running" ;;
+      enable|link)
+        action=$1; shift
+        mkdir -p "$HOME/.config/systemd/user"
+        for unit; do
+          ln -sfnT "$unit" "$HOME/.config/systemd/user/${unit##*/}"
+          if [[ $action == enable ]]; then touch "$HOME/${unit##*/}.enabled"; fi
+        done ;;
+      stop) rm -f "$HOME/asr-running" ;;
+      daemon-reload|reset-failed) ;;
+      *) exit 90 ;;
+    esac
+    ;;
+  systemd-run)
+    while [[ $1 != -- ]]; do shift; done
+    shift
+    if [[ -f $HOME/manager-unset ]]; then
+      while IFS= read -r name; do unset "$name"; done < "$HOME/manager-unset"
+    fi
+    exec "$@"
+    ;;
+  pactl)
+    case $1 in
+      info) ! marked no-pulse ;;
+      get-default-source) if ! marked no-mic; then echo fake-microphone; else echo fake.monitor; fi ;;
+      get-source-mute)
+        [[ ${LC_ALL:-} == C && $2 == fake-microphone ]] || exit 91
+        if marked unknown-mute; then exit 1; fi
+        if marked muted-mic; then echo 'Mute: yes'; else echo 'Mute: no'; fi
+        ;;
+      *) exit 91 ;;
+    esac
+    ;;
+  journalctl)
+    [[ $* == *'_SYSTEMD_INVOCATION_ID=fake-invocation' ]] || exit 95
+    if marked loading-dependencies || marked unreadable-journal || marked unrelated-health; then exit 1; fi
+    if marked loading-model || { marked slow-model && [[ ! -e $HOME/model-downloaded ]]; }; then
+      echo '[cantrip-asr] loading ...'
+    else
+      echo '[cantrip-asr] ready on http://127.0.0.1:8786'
+    fi
+    ;;
+  curl)
+    if marked bad-health; then exit 1; fi
+    if marked loading-dependencies; then exit 7; fi # uv has not started the listener.
+    model=nemo-parakeet-tdt-0.6b-v3 invocation=fake-invocation
+    if marked wrong-health-model; then model=other-model; fi
+    if marked unrelated-health; then invocation=unrelated-invocation; fi
+    if marked missing-health-invocation; then
+      printf '{"message":"OK","model":"%s"}\n' "$model"
+    else
+      printf '{"message":"OK","model":"%s","invocation_id":"%s"}\n' "$model" "$invocation"
+    fi
+    ;;
+  hyprctl)
+    case $* in
+      *monitors*) printf '[{"name":"headless"}]\n' ;;
+      reload)
+        if marked desktop-bind; then
+          lua=$(sed -n 's/^dofile("\(.*\)")$/\1/p' "$HOME/.config/hypr/hyprland.lua")
+          if [[ -f $lua ]]; then
+            sed -n 's/^local keys, action = "CTRL + \([A-Z]*\)",.*/\1/p' "$lua" >"$HOME/binding-loaded"
+          fi
+        fi
+        echo ok ;;
+      configerrors) ;;
+      *binds*)
+        dispatcher=__lua key=SPACE
+        if marked hyprland-0.57; then dispatcher='HL.Dispatcher(exec_cmd)'; fi
+        if [[ -s $HOME/binding-loaded ]]; then IFS= read -r key < "$HOME/binding-loaded"; fi
+        bind='{"modmask":4,"key":"'$key'","keycode":0,"submap":"","description":"Cantrip (toggle)","dispatcher":"'$dispatcher'"}'
+        if marked no-bind || { marked desktop-bind && [[ ! -s $HOME/binding-loaded ]]; }; then echo '[]'
+        elif marked conflict; then printf '[%s,{"modmask":4,"key":"space","keycode":0,"submap":"","description":"Other","dispatcher":"__lua"}]\n' "$bind"
+        else printf '[%s]\n' "$bind"; fi
+        ;;
+      *) exit 92 ;;
+    esac
+    ;;
+  cantrip)
+    case $* in
+      'paths --json') printf '{"daemon_sock":"%s/cantrip.sock"}\n' "$XDG_RUNTIME_DIR" ;;
+      'status --json --no-health')
+        if marked busy; then
+          printf '{"daemon_running":true,"state":{"phase":"listening"}}\n'
+        else
+          printf '{"daemon_running":false,"state":null}\n'
+        fi
+        ;;
+      *) exit 93 ;;
+    esac
+    ;;
+  timeout) shift; exec "$@" ;;
+  omarchy)
+    case $* in
+      'bar put idlehands.cantrip')
+        if marked bar-put-fails; then echo 'idlehands.cantrip is not a known widget' >&2; exit 1; fi
+        touch "$HOME/bar-widget" ;;
+      'plugin list --json')
+        if [[ -e $HOME/bar-widget ]]; then enabled=true; else enabled=false; fi
+        printf '[{"id":"idlehands.cantrip","enabled":%s}]\n' "$enabled" ;;
+      'plugin disable idlehands.cantrip') rm -f "$HOME/bar-widget" ;;
+      *) exit 96 ;;
+    esac
+    ;;
+  omarchy-shell) [[ $* == 'shell rescanPlugins' ]] || exit 96 ;;
+  omarchy-restart-shell) ;;
+  Hyprland|quickshell|parec|paplay|wl-copy|wl-paste|wtype|notify-send|uv) ;;
+  *) exit 94 ;;
+esac

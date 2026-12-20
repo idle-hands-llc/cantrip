@@ -1,0 +1,14 @@
+[Unit]
+Description=cantrip PipeWire voice-to-text daemon
+After=graphical-session.target pipewire.service cantrip-overlay.service
+Wants=cantrip-overlay.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart="@PREFIX@/bin/cantrip" serve
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

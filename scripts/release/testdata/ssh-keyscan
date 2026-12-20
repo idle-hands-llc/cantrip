@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+printf '%s ssh-ed25519 fake-host-key\n' "${@: -1}"

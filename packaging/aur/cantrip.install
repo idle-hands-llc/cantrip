@@ -1,0 +1,11 @@
+post_install() {
+  printf '%s\n' 'Run cantrip or open Cantrip in your launcher to complete first-run setup.'
+}
+
+post_upgrade() {
+  printf '%s\n' 'Run cantrip restart or log in again to start the new version.'
+}
+
+pre_remove() {
+  printf '%s\n' 'Before removing Cantrip, run cantrip setup --remove as your desktop user to undo setup.'
+}

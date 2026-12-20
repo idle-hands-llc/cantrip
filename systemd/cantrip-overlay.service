@@ -1,0 +1,14 @@
+[Unit]
+Description=cantrip Quickshell soundwave glow overlay
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+Environment=QT_QPA_PLATFORM=wayland
+ExecStart=/usr/bin/env quickshell -p "@PREFIX@/share/cantrip/overlay/shell.qml"
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

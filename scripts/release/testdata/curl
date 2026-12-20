@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+main() {
+  local output
+  while (($# > 1)); do
+    if [[ $1 == --output ]]; then output=$2; shift; fi
+    shift
+  done
+  if [[ $1 != https://github.com/idle-hands-llc/cantrip/archive/refs/tags/v0.1.0.tar.gz ]]; then
+    printf 'unexpected source URL: %s\n' "$1" >&2
+    return 1
+  fi
+  cp "$SOURCE_FIXTURE" "$output"
+}
+
+main "$@"

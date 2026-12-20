@@ -1,0 +1,84 @@
+package releaselint
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestReleaseWorkflowCredentialGate(t *testing.T) {
+	dir := filepath.Join("..", "..", ".github", "workflows")
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := regexp.MustCompile(`(?m)^  ([a-zA-Z0-9_-]+):\s*$`)
+	environment := regexp.MustCompile(`(?im)\benvironment["']?\s*:\s*(?:\{\s*name\s*:\s*|\n\s+name\s*:\s*)?["']?(release\b|\$\{\{)`)
+	secret := regexp.MustCompile(`(?i)\brelease_(?:developer_id_[a-z_]+|notary_[a-z_]+|(?:tap|aur)_ssh_key)\b`)
+	action := regexp.MustCompile(`(?im)\buses["']?\s*:\s*["']?([^\s"'#}]+)`)
+	checkout := regexp.MustCompile(`^actions/checkout@[a-f0-9]{40}$`)
+	needs := regexp.MustCompile(`(?m)^    needs:\s*(?:preflight\s*$|\[\s*preflight\s*\]\s*$)`)
+	jobIf := regexp.MustCompile(`(?m)^    if:`)
+	write := regexp.MustCompile(`(?m)\b(?:contents:\s*write|permissions:\s*write-all)\b`)
+
+	releaseFound := false
+	for _, file := range files {
+		name := file.Name()
+		if ext := filepath.Ext(name); ext != ".yml" && ext != ".yaml" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(data)
+		if name != "release.yml" {
+			if environment.MatchString(text) || secret.MatchString(text) {
+				t.Errorf("%s references the release environment or its credentials", name)
+			}
+			continue
+		}
+
+		releaseFound = true
+		actions := action.FindAllStringSubmatch(text, -1)
+		if len(actions) == 0 {
+			t.Error("release.yml must check out the reviewed commit")
+		}
+		for _, match := range actions {
+			if !checkout.MatchString(match[1]) {
+				t.Errorf("%s uses %q, not a SHA-pinned actions/checkout", name, match[1])
+			}
+		}
+		header, jobs, ok := strings.Cut(text, "\njobs:\n")
+		if !ok {
+			t.Fatal("release.yml has no jobs")
+		}
+		gated, preflight := 0, false
+		bodies := job.Split(jobs, -1)
+		for i, match := range job.FindAllStringSubmatch(jobs, -1) {
+			name, body := match[1], bodies[i+1]
+			if name == "preflight" {
+				preflight = true
+				if environment.MatchString(body) || secret.MatchString(body) || write.MatchString(body) {
+					t.Error("preflight must not have release credentials or contents write access")
+				}
+			}
+			if gate := environment.FindStringSubmatch(body); gate != nil {
+				gated++
+				if !strings.EqualFold(gate[1], "release") || !needs.MatchString(body) || jobIf.MatchString(body) {
+					t.Errorf("%s must run only after successful preflight", name)
+				}
+			} else if secret.MatchString(body) || write.MatchString(body) {
+				t.Errorf("%s has release access without the environment gate", name)
+			}
+		}
+		if !preflight || gated != 1 || write.MatchString(header) || secret.MatchString(header) || environment.MatchString(header) {
+			t.Error("release.yml must have a read-only preflight and exactly one release-gated job")
+		}
+	}
+	if !releaseFound {
+		t.Error("release.yml not found")
+	}
+}

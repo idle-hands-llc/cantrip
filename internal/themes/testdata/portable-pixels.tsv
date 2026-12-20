@@ -1,0 +1,11 @@
+# Physical x/y at 2x scale, followed by premultiplied RGBA and RGB over #142e47.
+# Expected from the probe formula at pixel centers, not sampled from a renderer.
+7 19 20 26 23 62 35 61 76
+112 68 46 36 30 62 61 71 84
+61 42 60 44 38 87 73 74 84
+63 48 50 45 37 87 63 75 84
+30 15 39 36 34 87 53 67 81
+78 85 40 40 26 62 55 75 80
+102 11 34 25 39 62 49 60 93
+24 14 20 26 23 62 36 60 77
+28 14 34 31 29 75 48 63 79

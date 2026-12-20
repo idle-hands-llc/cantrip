@@ -1,0 +1,210 @@
+#!/bin/bash
+# Disposable macOS setup fixture; never delegates to native build or desktop tools.
+set -eu
+name=${0##*/}
+printf '%s %s\n' "$name" "$*" >> "$HOME/calls"
+marked() { [[ -e $HOME/marks/$1 ]]; }
+identity=0123456789ABCDEF0123456789ABCDEF01234567
+app="$PWD/macos/build/Cantrip.app"
+case "$name" in
+  uname)
+    case "$1" in
+      -s) if marked wrong-os; then echo OtherOS; else echo Darwin; fi ;;
+      -m) if marked intel; then echo x86_64; else echo arm64; fi ;;
+      *) exit 3 ;;
+    esac ;;
+  sw_vers) if marked old-macos; then echo 13.6.1; else echo 14.6.1; fi ;;
+  xcodebuild) if marked clt-only; then exit 1; fi; echo 'Xcode 16.4' ;;
+  git)
+    if [[ $1 == -C ]]; then shift 2; fi
+    case "$1" in
+      symbolic-ref) echo main ;;
+      status) ;;
+      pull) echo 'pull checkout' >> "$HOME/calls" ;;
+      rev-parse) echo abcd123 ;;
+      *) exit 3 ;;
+    esac ;;
+  security)
+    case "$1" in
+      find-identity)
+        [[ " $* " == *' -p codesigning '* && " $* " != *' -v '* && ${!#} == "$HOME/Library/Keychains/login.keychain-db" ]] || exit 3
+        echo '  Matching identities'
+        if ! marked no-identity || marked imported-identity; then
+          trust_note=
+          marked trusted-identity || trust_note=' (CSSMERR_TP_NOT_TRUSTED)'
+          echo "  1) $identity \"Cantrip Local Dev\"$trust_note"
+          if marked ambiguous-identity; then echo '  2) FEDCBA9876543210FEDCBA9876543210FEDCBA98 "Cantrip Local Dev"'; fi
+          if marked malformed-identity; then echo '  2) "Cantrip Local Dev"'; fi
+        fi
+        echo '  Valid identities only'
+        if marked trusted-identity; then echo "  1) $identity \"Cantrip Local Dev\""; fi ;;
+      find-certificate)
+        if marked keychain-error; then exit 1; fi
+        if marked orphan-cert; then echo '    "alis"<blob>="Cantrip Local Dev"'; else exit 44; fi ;;
+      import)
+        marked consent-import && [[ -f $2 && " $* " == *" -k $HOME/Library/Keychains/login.keychain-db "* &&
+          " $* " == *' -P fixture-password '* && " $* " == *' -T /usr/bin/codesign '* ]] || exit 3
+        touch "$HOME/marks/imported-identity" ;;
+      *) exit 3 ;;
+    esac ;;
+  openssl)
+    case "$1" in
+      rand) echo fixture-password ;;
+      req|pkcs12)
+        while (($#)); do
+          case "$1" in
+            -keyout|-out) touch "$2"; shift ;;
+            -inkey|-in) [[ -f $2 ]]; shift ;;
+          esac
+          shift
+        done ;;
+      *) exit 3 ;;
+    esac ;;
+  xcrun)
+    sdk='' show_sdk_path=''
+    while (($#)); do
+      case "$1" in
+        -sdk|--sdk)
+          [[ ${2:-} == macosx ]] || exit 3
+          sdk=macosx
+          shift ;;
+        --show-sdk-path) show_sdk_path=1 ;;
+        metal|metallib) break ;;
+        *) exit 3 ;;
+      esac
+      shift
+    done
+    [[ $sdk == macosx ]] || exit 3
+    if [[ -n $show_sdk_path ]]; then
+      (($# == 0)) || exit 3
+      echo 'lookup macOS SDK' >> "$HOME/calls"
+      if marked no-sdk; then exit 1; fi
+      if marked invalid-sdk; then echo "$HOME/missing.sdk"; else echo "$HOME/CLT SDKs/MacOSX.sdk"; fi
+      exit
+    fi
+    [[ ${1:-} == metal || ${1:-} == metallib ]] || exit 3
+    printf 'xcrun tool %s\n' "$1" >> "$HOME/calls"
+    if marked clt-only; then exit 1; fi
+    if [[ $1 == metal && " $* " == *' --version '* ]]; then exit 0; fi
+    if [[ $1 == metal && " $* " == *' -c '* ]]; then echo 'compile metal' >> "$HOME/calls"; else [[ $1 == metallib ]] || exit 3; fi
+    while (($# > 1)); do
+      if [[ $1 == -o ]]; then touch "$2"; exit; fi
+      shift
+    done
+    exit 3 ;;
+  go)
+    [[ $1 == build ]]
+    while [[ $1 != -o ]]; do shift; done
+    mkdir -p "$(dirname "$2")"
+    cp "$0" "$2"
+    chmod +x "$2" ;;
+  swift)
+    if [[ $1 == --version ]]; then
+      if marked old-swift; then echo 'Apple Swift version 6.1.2'; else echo 'Apple Swift version 6.2.3'; fi
+      exit 0
+    fi
+    [[ $1 != test ]] || exit 0
+    if marked failed-build; then
+      echo 'build failure' >> "$HOME/calls"
+      echo 'fixture-swift-build-error' >&2
+      exit 1
+    fi
+    while [[ $1 != --scratch-path ]]; do shift; done
+    resources="$2/release/CantripApp_CantripApp.bundle"
+    if marked xcode-layout; then resources+=/Contents/Resources; fi
+    mkdir -p "$resources"
+    echo 'new app' > "$2/release/CantripApp"
+    if marked missing-shader; then rm -f "$resources/EdgeGlow.metal"; else echo 'shader fixture' > "$resources/EdgeGlow.metal"; fi
+    if marked became-busy; then touch "$HOME/marks/busy-after-build"; fi ;;
+  cmp) exec "${0%/*}/real/cmp" "$@" ;;
+  codesign)
+    path=${!#} signer='' requirement=''
+    while (($# > 1)); do
+      case "$1" in
+        --sign|-s) signer=$2; shift ;;
+        -R|--requirement) requirement=$2; shift ;;
+      esac
+      shift
+    done
+    if [[ -n $signer ]]; then
+      if marked failed-sign; then echo 'signing failure' >> "$HOME/calls"; exit 1; fi
+      printf 'signing %s\n' "$signer" >> "$HOME/calls"
+      [[ $path != *.app ]] || printf '%s\n' "$signer" > "$path/signing-identity"
+    else
+      [[ -f $path/signing-identity ]] || exit 1
+      if [[ -n $requirement ]]; then
+        # Real codesign reads a requirement without a leading = as a file path.
+        [[ $requirement == =* ]] || { echo 'invalid requirement specification' >&2; exit 1; }
+        [[ $requirement == *'identifier "dev.idlehands.cantrip"'* ]] || exit 1
+        if [[ $requirement == *'certificate leaf'* ]]; then
+          [[ $requirement == *"$(cat "$path/signing-identity")"* ]]
+        fi
+      fi
+    fi ;;
+  pgrep)
+    if marked idle && { ! marked quit || marked relaunched; }; then
+      if [[ ${!#} == CantripApp ]]; then echo 120; else echo 121; fi
+    else exit 1; fi ;;
+  ps)
+    if [[ " $* " == *' -p 120 '* && " $* " == *' -o command= '* ]]; then echo "$app/Contents/MacOS/CantripApp"
+    elif [[ " $* " == *' -p 121 '* && " $* " == *' -o ppid= '* ]]; then echo ' 120'
+    else exit 3; fi ;;
+  osascript)
+    if marked quit-fails; then exit 1; fi
+    touch "$HOME/marks/quit"
+    if marked relaunch; then touch "$HOME/marks/relaunched"; fi ;;
+  sleep) ;;
+  open)
+    [[ " $* " == *" $app "* ]] || exit 3
+    echo 'launch app' >> "$HOME/calls" ;;
+  find)
+    [[ $1 != -s ]] || shift # Darwin find accepts -s; Linux does not.
+    exec "${0%/*}/real/find" "$@" ;;
+  stat)
+    printf '%s\n' "${!#}"
+    if [[ -L ${!#} ]]; then readlink "${!#}"; fi ;;
+  ln)
+    if marked failed-link; then echo 'link failure' >> "$HOME/calls"; exit 1; fi
+    exec "${0%/*}/real/ln" "$@" ;;
+  mv)
+    src="${*: -2:1}" dest=${!#}
+    if [[ $src == "$app" ]]; then echo 'move installed app' >> "$HOME/calls"; fi
+    if marked failed-move && [[ $src == */Cantrip.app && ( $dest == "$app" || ${dest%/} == "${app%/*}" ) ]]; then
+      # Only count a late failure: the old app has moved and the CLI link is in place.
+      if [[ ! -e $app && -L $HOME/.local/bin/cantrip ]]; then echo 'replacement failure with CLI link' >> "$HOME/calls"; fi
+      exit 1
+    fi
+    exec "${0%/*}/real/mv" "$@" ;;
+  cantrip)
+    case "$1" in
+      status)
+        [[ " $* " == *' --no-health '* ]] || echo 'provider probe' >> "$HOME/calls"
+        [[ " $* " == *' --json '* ]] || exit 3
+        if ! marked idle || { marked quit && ! marked relaunched; } || marked unreachable; then
+          echo 'status unavailable' >> "$HOME/calls"
+          echo '{"daemon_running":false,"state":null}'
+        else
+          phase=idle pid=121
+          for p in listening preview unknown-phase; do if marked "$p"; then phase=$p; fi; done
+          if marked busy-after-build; then phase=transcribing; fi
+          if marked relaunched; then phase=pasting; fi
+          if marked foreign-daemon; then pid=555; fi
+          printf 'status phase %s\n' "$phase" >> "$HOME/calls"
+          printf '{"daemon_running":true,"state":{"phase":"%s","pid":%d}}\n' "$phase" "$pid"
+        fi ;;
+      paths) printf '{"daemon_sock":"%s/cantrip.sock"}\n' "$XDG_RUNTIME_DIR" ;;
+      setup)
+        [[ $2 == --prepare ]] || exit 3
+        if marked failed-prepare; then echo 'prepare failure' >> "$HOME/calls"; exit 1; fi ;;
+      config)
+        [[ $2 == init-local ]] || exit 3
+        mkdir -p "$HOME/.config/cantrip"
+        cfg="$HOME/.config/cantrip/config.toml"
+        if [[ ! -e $cfg ]]; then
+          printf '[asr]\nmode = "local"\n[postprocess]\nenabled = false\n' > "$cfg"
+        fi
+        if marked custom-config; then echo '{"bundled":false}'; else echo '{"bundled":true}'; fi ;;
+      *) exit 3 ;;
+    esac ;;
+  *) exit 3 ;;
+esac
