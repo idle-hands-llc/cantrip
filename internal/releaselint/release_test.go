@@ -319,9 +319,16 @@ func TestPublishReleaseOrder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			asset := "Cantrip-" + tc.tag[1:] + "-arm64.zip"
-			zip := "Pretend signed and stapled ZIP\n"
-			put(t, filepath.Join(dir, asset), zip)
-			put(t, filepath.Join(dir, asset+".sha256"), fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(zip)), asset))
+			var pkg string
+			for _, f := range fixtures {
+				if f.tag == tc.tag {
+					pkg = "cantrip-" + f.pkgver + "-1-x86_64.pkg.tar.zst"
+				}
+			}
+			for name, content := range map[string]string{asset: "Pretend signed and stapled ZIP\n", pkg: "Pretend Arch package\n"} {
+				put(t, filepath.Join(dir, name), content)
+				put(t, filepath.Join(dir, name+".sha256"), fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(content)), name))
+			}
 			for _, file := range []string{"notes.md", "cantrip.rb", "PKGBUILD", "cantrip.install", ".SRCINFO"} {
 				put(t, filepath.Join(dir, file), file+" fixture\n")
 			}
@@ -384,9 +391,9 @@ func TestPublishReleaseOrder(t *testing.T) {
 			}
 			if !fails {
 				// Both paths attach the channel files; on stable they let a failed tap or AUR push be finished by hand.
-				attach, attachments := "gh release create", []string{"--prerelease", asset, asset + ".sha256", "cantrip.rb", "PKGBUILD", "cantrip.install"}
+				attach, attachments := "gh release create", []string{"--prerelease", asset, asset + ".sha256", pkg, pkg + ".sha256", "cantrip.rb", "PKGBUILD", "cantrip.install"}
 				if tc.tag == "v0.1.0" {
-					attach, attachments = "gh release upload", []string{asset, asset + ".sha256", "cantrip.rb", "PKGBUILD", ".SRCINFO", "cantrip.install"}
+					attach, attachments = "gh release upload", []string{asset, asset + ".sha256", pkg, pkg + ".sha256", "cantrip.rb", "PKGBUILD", ".SRCINFO", "cantrip.install"}
 				}
 				args := map[string]bool{}
 				for _, entry := range strings.Split(logText, "\n") {

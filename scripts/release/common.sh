@@ -15,8 +15,14 @@ release_tag() {
   fi
   base_version=${BASH_REMATCH[1]}
   candidate=false
-  if [[ -n ${BASH_REMATCH[2]} ]]; then candidate=true; fi
+  pkgver=$base_version
+  if [[ -n ${BASH_REMATCH[2]} ]]; then
+    candidate=true
+    pkgver+=rc${tag##*.}
+  fi
   asset="Cantrip-${tag#v}-arm64.zip"
+  # makepkg names the package from the PKGBUILD's pkgname, pkgver, pkgrel and arch.
+  linux_asset="cantrip-$pkgver-1-x86_64.pkg.tar.zst"
 }
 
 release_notes() {
