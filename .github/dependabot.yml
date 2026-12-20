@@ -7,7 +7,7 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-  # The release package is built in this image; a digest bump runs the packaging check first.
+  # The release package is built in this image; each tag bump runs the packaging check first.
   - package-ecosystem: docker
     directory: /packaging/arch
     schedule:

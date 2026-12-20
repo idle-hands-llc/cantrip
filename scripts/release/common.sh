@@ -40,15 +40,34 @@ release_notes() {
   fi
 }
 
-# Prints the digest-pinned Arch image that builds and checks the release package.
-release_arch_image() {
-  local image
-  image=$(sed -n 's/^FROM //p' "$release_root/packaging/arch/Dockerfile")
-  if [[ ! $image =~ ^archlinux:[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]]; then
-    release_error "packaging/arch/Dockerfile must pin one archlinux image by digest"
+# Prints the one image in packaging/arch/Dockerfile that matches the version pattern.
+release_image() {
+  local pattern=$1 image
+  image=$(sed -n 's/^FROM \([^ ]*\).*/\1/p' "$release_root/packaging/arch/Dockerfile" | grep -E -x "$pattern") || true
+  if [[ -z $image || $image == *$'\n'* ]]; then
+    release_error "packaging/arch/Dockerfile must name one image matching $pattern"
     return 1
   fi
   printf '%s\n' "$image"
+}
+
+# Pulls the Arch image that builds and checks the release package, checks that Arch's release
+# pipeline signed it, and prints it by digest so later runs use exactly the verified image.
+release_arch_image() {
+  local image cosign ref
+  # A dated build tag names one image; base and latest move with every build.
+  image=$(release_image 'ghcr\.io/archlinux/archlinux:base-[0-9]{8}\.[0-9]+\.[0-9]+') || return
+  cosign=$(release_image 'ghcr\.io/sigstore/cosign/cosign:v[0-9]+\.[0-9]+\.[0-9]+') || return
+  docker pull --quiet --platform linux/amd64 "$image" > /dev/null || return
+  ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image") || return
+  if ! docker run --rm "$cosign" verify "$ref" --certificate-oidc-issuer=https://gitlab.archlinux.org \
+    --certificate-identity-regexp='^https://gitlab\.archlinux\.org/archlinux/archlinux-docker//\.gitlab-ci\.yml@refs/tags/v[0-9]+\.0\.[0-9]+$' \
+    > /dev/null; then
+    release_error "$ref is not signed by Arch's release pipeline"
+    return 1
+  fi
+  printf 'cantrip: using %s\n' "$ref" >&2
+  printf '%s\n' "$ref"
 }
 
 release_render() {
@@ -65,10 +84,19 @@ release_source_url() {
   printf '%s/archive/refs/tags/%s.tar.gz\n' "$release_repo" "$1"
 }
 
+# Downloads the tag's source archive and prints its checksum, after checking that GitHub built it
+# from the checked-out commit, so a tag moved after preflight cannot change the source.
 release_source_sha256() (
   set -e
-  local tag=$1 scratch=$2 url
+  local tag=$1 scratch=$2 url commit archived
   url=$(release_source_url "$tag")
   curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --output "$scratch/source.tar.gz" "$url"
+  commit=$(git -C "$release_root" rev-parse HEAD)
+  # git archive, which GitHub uses, records the commit an archive was made from.
+  archived=$(gzip -dc "$scratch/source.tar.gz" | git get-tar-commit-id) || true
+  if [[ $archived != "$commit" ]]; then
+    release_error "the $tag source archive is from ${archived:-an unknown commit}, not $commit"
+    return 1
+  fi
   release_sha256 "$scratch/source.tar.gz"
 )

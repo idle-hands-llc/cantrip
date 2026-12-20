@@ -14,7 +14,8 @@ func TestReleaseWorkflowCredentialGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := regexp.MustCompile(`(?m)^  ([a-zA-Z0-9_-]+):\s*$`)
+	job := regexp.MustCompile(`(?m)^  ([a-zA-Z0-9_-]+):\s*(?:#.*)?$`)
+	jobLevel := regexp.MustCompile(`(?m)^  \S`)
 	environment := regexp.MustCompile(`(?im)\benvironment["']?\s*:\s*(?:\{\s*name\s*:\s*|\n\s+name\s*:\s*)?["']?(release\b|\$\{\{)`)
 	secret := regexp.MustCompile(`(?i)\brelease_(?:developer_id_[a-z_]+|notary_[a-z_]+|(?:tap|aur)_ssh_key)\b`)
 	action := regexp.MustCompile(`(?im)\buses["']?\s*:\s*["']?([^\s"'#}]+)`)
@@ -62,6 +63,10 @@ func TestReleaseWorkflowCredentialGate(t *testing.T) {
 		}
 		gated, preflight := 0, false
 		bodies := job.Split(jobs, -1)
+		// Every job must be one this test reads; anything else could hide an unchecked action.
+		if strings.TrimSpace(bodies[0]) != "" || len(jobLevel.FindAllString(jobs, -1)) != len(bodies)-1 {
+			t.Error("release.yml has a job key this test cannot read")
+		}
 		for i, match := range job.FindAllStringSubmatch(jobs, -1) {
 			name, body := match[1], bodies[i+1]
 			if name == "preflight" {
