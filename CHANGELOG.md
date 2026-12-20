@@ -4,7 +4,7 @@
 
 ### Install and setup
 
-- First public release: Homebrew cask for Apple Silicon macOS 14+ and AUR package for x86-64 Arch-based Hyprland 0.56.2+ with Lua.
+- First public release: Homebrew cask for Apple Silicon macOS 14+ and Arch package for x86-64 Arch-based Hyprland 0.56.2+ with Lua, built from the release's `PKGBUILD` until it is on the AUR.
 - Resumable first-run setup guides permissions, shortcuts and the local speech model. The Mac app registers a login item; Linux setup offers the Hyprland include and, on Omarchy, a bar widget.
 - Install and upgrade through your package manager. `cantrip restart` restarts while idle; `cantrip setup --remove` undoes user setup before package removal and preserves recordings and configuration.
 

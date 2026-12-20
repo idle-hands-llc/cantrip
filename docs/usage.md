@@ -145,7 +145,7 @@ Before downgrading to a version that doesn't recognize custom IDs, run `cantrip 
 
 For either package, while idle run `cantrip setup --remove` **before** uninstalling the package. This clears setup state, not your config or recordings.
 
-- **Linux:** Removal disables the Cantrip user units, unlinks the plugin, and removes the generated Lua file and any bar widget that setup added. Follow the printed `dofile(...)` removal instructions and run `hyprctl reload`. Then run `yay -R cantrip`; for a source build instead use `make uninstall` from the installing checkout. `uv` and Hugging Face caches (normally under `~/.cache/uv` and `~/.cache/huggingface`) can be shared with other tools. Remove only entries you no longer need.
+- **Linux:** Removal disables the Cantrip user units, unlinks the plugin, and removes the generated Lua file and any bar widget that setup added. Follow the printed `dofile(...)` removal instructions and run `hyprctl reload`. Then run `sudo pacman -R cantrip`; for a source build instead use `make uninstall` from the installing checkout. `uv` and Hugging Face caches (normally under `~/.cache/uv` and `~/.cache/huggingface`) can be shared with other tools. Remove only entries you no longer need.
 - **Mac:** Removal unregisters the login item and quits Cantrip. Then run `brew uninstall --cask idle-hands-llc/tap/cantrip`. For a source build, remove `macos/build/Cantrip.app` and remove `~/.local/bin/cantrip` only if it is a symlink into that bundle. You can revoke Microphone and Accessibility in System Settings. FluidAudio manages the model cache under `~/Library/Application Support/FluidAudio/Models`; remove only unneeded model entries. The source-build signing identity is not erased automatically.
 
 ### Erasing private data

@@ -22,8 +22,13 @@ Open **Cantrip** from Applications. Setup walks you through Microphone and Acces
 
 Requires an x86-64 Arch-based system, Hyprland **0.56.2 or later** with a **Lua** config, a user systemd session, and a working default microphone via PulseAudio or PipeWire's PulseAudio compatibility layer. Omarchy is optional.
 
+Until Cantrip is on the AUR, build its package from the latest release:
+
 ```sh
-yay -S cantrip
+mkdir cantrip-pkg && cd cantrip-pkg
+curl -fLO https://github.com/idle-hands-llc/cantrip/releases/latest/download/PKGBUILD
+curl -fLO https://github.com/idle-hands-llc/cantrip/releases/latest/download/cantrip.install
+makepkg -si
 cantrip setup
 ```
 
@@ -42,7 +47,7 @@ If insertion is unclear, check the field before pasting again. `cantrip copy` co
 ## Upgrade or remove
 
 - **Mac:** While idle, run `brew upgrade --cask idle-hands-llc/tap/cantrip`, then reopen Cantrip. Homebrew quits the app during replacement. `cantrip restart` relaunches a running app or opens it if stopped.
-- **Linux:** Upgrade with your normal `yay` system update, then run `cantrip restart` while idle (or sign out and back in). Existing services and the Omarchy panel may be running the old version until then.
+- **Linux:** Upgrade by building the newer release's package the same way (once Cantrip is on the AUR, with your normal `yay` system update), then run `cantrip restart` while idle (or sign out and back in). Existing services and the Omarchy panel may be running the old version until then.
 
 Upgrades preserve setup. Cantrip will tell you if a new version needs a setup change. `cantrip restart` refuses while a dictation is in progress; finish or cancel it first.
 
