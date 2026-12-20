@@ -92,8 +92,9 @@ release_source_sha256() (
   url=$(release_source_url "$tag")
   curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --output "$scratch/source.tar.gz" "$url"
   commit=$(git -C "$release_root" rev-parse HEAD)
-  # git archive, which GitHub uses, records the commit an archive was made from.
-  archived=$(gzip -dc "$scratch/source.tar.gz" | git get-tar-commit-id) || true
+  # git archive, which GitHub uses, records the commit an archive was made from. get-tar-commit-id stops reading
+  # after the first header, so gzip's broken-pipe complaint is noise; a corrupt archive still fails the check.
+  archived=$(gzip -dc "$scratch/source.tar.gz" 2>/dev/null | git get-tar-commit-id) || true
   if [[ $archived != "$commit" ]]; then
     release_error "the $tag source archive is from ${archived:-an unknown commit}, not $commit"
     return 1
