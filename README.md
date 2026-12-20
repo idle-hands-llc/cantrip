@@ -51,7 +51,7 @@ If insertion is unclear, check the field before pasting again. `cantrip copy` co
 
 Upgrades preserve setup. Cantrip will tell you if a new version needs a setup change. `cantrip restart` refuses while a dictation is in progress; finish or cancel it first.
 
-To remove Cantrip, run **`cantrip setup --remove` first**. On Linux, also remove the `dofile(...)` line if setup prints one, then reload Hyprland. Remove the package with `brew uninstall --cask idle-hands-llc/tap/cantrip` on Mac or `yay -R cantrip` on Linux. Normal removal keeps your settings, recordings and model caches; see [uninstall and retained data](docs/usage.md#uninstall).
+To remove Cantrip, run **`cantrip setup --remove` first**. On Linux, also remove the `dofile(...)` line if setup prints one, then reload Hyprland. Remove the package with `brew uninstall --cask idle-hands-llc/tap/cantrip` on Mac or `sudo pacman -R cantrip` on Linux. Normal removal keeps your settings, recordings and model caches; see [uninstall and retained data](docs/usage.md#uninstall).
 
 ## Privacy and limitations
 
