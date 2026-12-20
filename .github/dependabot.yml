@@ -7,13 +7,12 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-  # The release package is built in this image; each tag bump runs the packaging check first.
+  # The release package is built in this image; each tag bump runs the packaging check first. No cooldown:
+  # ghcr.io reports no publication dates, so Dependabot cannot apply one.
   - package-ecosystem: docker
     directory: /packaging/arch
     schedule:
       interval: weekly
-    cooldown:
-      default-days: 7
   - package-ecosystem: gomod
     directory: /
     schedule:

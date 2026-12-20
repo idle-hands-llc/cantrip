@@ -5,4 +5,4 @@
 FROM ghcr.io/sigstore/cosign/cosign:v3.1.7 AS cosign
 
 # Builds and checks the release package. Arch publishes each image build under its own dated tag.
-FROM ghcr.io/archlinux/archlinux:base-20261213.0.638843
+FROM ghcr.io/archlinux/archlinux:base-20261220.0.641360

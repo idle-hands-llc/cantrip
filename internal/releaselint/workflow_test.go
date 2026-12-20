@@ -20,6 +20,8 @@ func TestReleaseWorkflowCredentialGate(t *testing.T) {
 	secret := regexp.MustCompile(`(?i)\brelease_(?:developer_id_[a-z_]+|notary_[a-z_]+|(?:tap|aur)_ssh_key)\b`)
 	action := regexp.MustCompile(`(?im)\buses["']?\s*:\s*["']?([^\s"'#}]+)`)
 	checkout := regexp.MustCompile(`^actions/checkout@[a-f0-9]{40}$`)
+	// The hosted macOS runner has no Go on its PATH.
+	setupGo := regexp.MustCompile(`^actions/setup-go@[a-f0-9]{40}$`)
 	// The credential-free Arch build hands its package to the signing job as an artifact.
 	upload := regexp.MustCompile(`^actions/upload-artifact@[a-f0-9]{40}$`)
 	needs := regexp.MustCompile(`(?m)^    needs:\s*(?:preflight|\[\s*(?:[\w-]+\s*,\s*)*preflight\s*(?:,\s*[\w-]+\s*)*\])\s*$`)
@@ -80,8 +82,8 @@ func TestReleaseWorkflowCredentialGate(t *testing.T) {
 			}
 			gate := environment.FindStringSubmatch(body)
 			for _, use := range action.FindAllStringSubmatch(body, -1) {
-				if !checkout.MatchString(use[1]) && (gate != nil || !upload.MatchString(use[1])) {
-					t.Errorf("%s uses %q: only SHA-pinned actions/checkout, or actions/upload-artifact in a job without release access", name, use[1])
+				if !checkout.MatchString(use[1]) && !setupGo.MatchString(use[1]) && (gate != nil || !upload.MatchString(use[1])) {
+					t.Errorf("%s uses %q: only SHA-pinned actions/checkout and actions/setup-go, or actions/upload-artifact in a job without release access", name, use[1])
 				}
 				if upload.MatchString(use[1]) {
 					uploads = true

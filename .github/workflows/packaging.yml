@@ -30,3 +30,20 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - run: bash packaging/tests/render.sh --brew-style
+
+  # Builds the release app on the signing job's runner, with an ad-hoc identity and no credentials.
+  release-dry-run:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: |
+          version=$(awk '/^## [0-9]/ { print $2; exit }' CHANGELOG.md)
+          bash scripts/release/build.sh --dry-run "v$version" "$GITHUB_RUN_NUMBER" CHANGELOG.md "$RUNNER_TEMP/release"

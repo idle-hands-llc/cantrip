@@ -78,6 +78,11 @@ jobs:
         with:
           ref: ${{ needs.preflight.outputs.commit }}
           persist-credentials: false
+      # No cache: a cache written by another run must not reach the signed build.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
       - name: Set release output directory
         run: printf 'OUTPUT=%s/cantrip-release\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Fetch the Arch package
