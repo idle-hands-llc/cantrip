@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: read # list the merged PRs in the preflight summary
     outputs:
       commit: ${{ steps.preflight.outputs.commit }}
       candidate: ${{ steps.preflight.outputs.candidate }}
@@ -69,8 +69,8 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
-      actions: read
-      contents: write
+      actions: read # fetch the Arch package artifact from this run
+      contents: write # create the release and attach its files
     env:
       TAG: ${{ github.ref_name }}
     steps:

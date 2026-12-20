@@ -16,8 +16,9 @@ build_linux() (
     release_error 'usage: build-linux.sh [--source ARCHIVE] TAG OUTPUT_DIR'
     return 2
   fi
-  local tag=$1 output=$2 scratch archive source_sha placeholder
+  local tag=$1 output=$2 scratch archive source_sha placeholder image
   release_tag "$tag"
+  image=$(release_arch_image)
   mkdir -p -- "$output"
   output=$(cd "$output" && pwd -P)
   scratch=$(mktemp -d)
@@ -37,7 +38,7 @@ build_linux() (
   cp -- "$release_root/packaging/tests/archlinux.sh" "$scratch/"
   mkdir "$scratch/package"
   tar -C "$scratch" -cf - PKGBUILD cantrip.install archlinux.sh "${archive##*/}" |
-    docker run --rm -i --platform linux/amd64 -e "HOST_ARCH=$(uname -m)" -e EXPORT_DIR=/export archlinux \
+    docker run --rm -i --platform linux/amd64 -e "HOST_ARCH=$(uname -m)" -e EXPORT_DIR=/export "$image" \
       bash -c 'mkdir /input && tar -xf - -C /input && bash /input/archlinux.sh >&2 && tar -C /export -cf - .' |
     tar -xf - -C "$scratch/package"
   if [[ ! -s $scratch/package/$linux_asset ]]; then

@@ -93,3 +93,27 @@ func TestReleaseWorkflowCredentialGate(t *testing.T) {
 		t.Error("release.yml not found")
 	}
 }
+
+func TestPRTitleShape(t *testing.T) {
+	script, err := filepath.Abs("../../scripts/pr-title.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for title, accepted := range map[string]bool{
+		"feat: add API support":             true,
+		"fix(config): reject stale input":   true,
+		"chore(packaging): 123 cleanup":     true,
+		"feat(api)!: remove legacy support": true,
+		"Add API support":                   false,
+		"feat: Add API support":             false,
+		"feature: add API support":          false,
+		"feat(a(b))!: nested scope":         false,
+		"feat()!: empty scope":              false,
+		"feat:no space":                     false,
+	} {
+		out, err := run(t, t.TempDir(), []string{"TITLE=" + title}, "bash", script)
+		if (err == nil) != accepted {
+			t.Errorf("%q accepted = %v, want %v\n%s", title, err == nil, accepted, out)
+		}
+	}
+}

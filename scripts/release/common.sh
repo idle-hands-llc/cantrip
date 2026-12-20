@@ -40,6 +40,17 @@ release_notes() {
   fi
 }
 
+# Prints the digest-pinned Arch image that builds and checks the release package.
+release_arch_image() {
+  local image
+  image=$(sed -n 's/^FROM //p' "$release_root/packaging/arch/Dockerfile")
+  if [[ ! $image =~ ^archlinux:[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]]; then
+    release_error "packaging/arch/Dockerfile must pin one archlinux image by digest"
+    return 1
+  fi
+  printf '%s\n' "$image"
+}
+
 release_render() {
   bash "$release_root/packaging/render.sh" "$@"
 }
