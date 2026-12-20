@@ -311,6 +311,7 @@ func TestPublishReleaseOrder(t *testing.T) {
 		{"upload failed", "v0.1.0", "FAIL_UPLOAD", []string{"create", "upload"}},
 		{"download failed checksum", "v0.1.0", "CORRUPT_DOWNLOAD", []string{"create", "upload", "download"}},
 		{"tap push failed", "v0.1.0", "FAIL_TAP_PUSH", []string{"create", "upload", "download", "edit", "tap"}},
+		{"stable without AUR key", "v0.1.0", "NO_AUR_KEY", []string{"create", "upload", "download", "edit", "tap"}},
 		{"candidate", "v0.1.0-rc.1", "", []string{"create"}},
 		{"stable tag moved", "v0.1.0", "MOVED_TAG", nil},
 		{"candidate tag moved", "v0.1.0-rc.1", "MOVED_TAG", nil},
@@ -343,15 +344,25 @@ func TestPublishReleaseOrder(t *testing.T) {
 			if _, err := os.Stat(log); !os.IsNotExist(err) {
 				t.Fatalf("dry run invoked a publishing tool: %v", err)
 			}
+			// Without an AUR account the release environment has no AUR key; stable still publishes.
+			skipAUR := tc.failure == "NO_AUR_KEY"
+			fails := tc.failure != "" && !skipAUR
 			if tc.tag == "v0.1.0" {
-				env = append(env, "RELEASE_TAP_SSH_KEY=fake", "RELEASE_AUR_SSH_KEY=fake")
+				aurKey := "fake"
+				if skipAUR {
+					aurKey = ""
+				}
+				env = append(env, "RELEASE_TAP_SSH_KEY=fake", "RELEASE_AUR_SSH_KEY="+aurKey)
 			}
-			if tc.failure != "" && !tagMoved {
+			if fails && !tagMoved {
 				env = append(env, tc.failure+"=1")
 			}
 			out, err := run(t, dir, env, "bash", filepath.Join(scripts, "publish.sh"), tc.tag, dir)
-			if (err != nil) != (tc.failure != "") {
+			if (err != nil) != fails {
 				t.Fatalf("publish: %v\n%s", err, out)
+			}
+			if skipAUR {
+				requireText(t, out, "Skipped the AUR")
 			}
 			var ops []string
 			logText := get(t, log)
@@ -371,7 +382,7 @@ func TestPublishReleaseOrder(t *testing.T) {
 					requireText(t, out, detail)
 				}
 			}
-			if tc.failure == "" {
+			if !fails {
 				// Both paths attach the channel files; on stable they let a failed tap or AUR push be finished by hand.
 				attach, attachments := "gh release create", []string{"--prerelease", asset, asset + ".sha256", "cantrip.rb", "PKGBUILD", "cantrip.install"}
 				if tc.tag == "v0.1.0" {

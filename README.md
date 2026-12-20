@@ -22,9 +22,15 @@ Open **Cantrip** from Applications. Setup walks you through Microphone and Acces
 
 Requires an x86-64 Arch-based system, Hyprland **0.56.2 or later** with a **Lua** config, a user systemd session, and a working default microphone via PulseAudio or PipeWire's PulseAudio compatibility layer. Omarchy is optional.
 
+Until Cantrip is on the AUR, build its package from the latest release:
+
 ```sh
-yay -S cantrip
-cantrip setup
+sudo pacman -S --needed base-devel &&
+  mkdir -p cantrip-pkg && cd cantrip-pkg &&
+  curl -fLO https://github.com/idle-hands-llc/cantrip/releases/latest/download/PKGBUILD &&
+  curl -fLO https://github.com/idle-hands-llc/cantrip/releases/latest/download/cantrip.install &&
+  makepkg -si &&
+  cantrip setup
 ```
 
 Run setup in your Hyprland session, without `sudo`. Launching **Cantrip** from the application menu or running `cantrip` without arguments also starts or resumes first run. Wait for the recognizer to download and load. Setup asks before adding the shortcut include to Hyprland or adding the Omarchy bar widget. If you decline the include, follow the printed instructions to bind the shortcut yourself. Rerun `cantrip setup` to retry an incomplete step.
@@ -42,11 +48,11 @@ If insertion is unclear, check the field before pasting again. `cantrip copy` co
 ## Upgrade or remove
 
 - **Mac:** While idle, run `brew upgrade --cask idle-hands-llc/tap/cantrip`, then reopen Cantrip. Homebrew quits the app during replacement. `cantrip restart` relaunches a running app or opens it if stopped.
-- **Linux:** Upgrade with your normal `yay` system update, then run `cantrip restart` while idle (or sign out and back in). Existing services and the Omarchy panel may be running the old version until then.
+- **Linux:** Upgrade by building the newer release's package the same way, or, once Cantrip is on the AUR, with your normal `yay` system update. If the AUR package is behind the latest release, build that release the same way. Then run `cantrip restart` while idle (or sign out and back in). Existing services and the Omarchy panel may be running the old version until then.
 
 Upgrades preserve setup. Cantrip will tell you if a new version needs a setup change. `cantrip restart` refuses while a dictation is in progress; finish or cancel it first.
 
-To remove Cantrip, run **`cantrip setup --remove` first**. On Linux, also remove the `dofile(...)` line if setup prints one, then reload Hyprland. Remove the package with `brew uninstall --cask idle-hands-llc/tap/cantrip` on Mac or `yay -R cantrip` on Linux. Normal removal keeps your settings, recordings and model caches; see [uninstall and retained data](docs/usage.md#uninstall).
+To remove Cantrip, run **`cantrip setup --remove` first**. On Linux, also remove the `dofile(...)` line if setup prints one, then reload Hyprland. Remove the package with `brew uninstall --cask idle-hands-llc/tap/cantrip` on Mac or `sudo pacman -R cantrip` on Linux. Normal removal keeps your settings, recordings and model caches; see [uninstall and retained data](docs/usage.md#uninstall).
 
 ## Privacy and limitations
 

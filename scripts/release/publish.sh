@@ -58,7 +58,8 @@ publish_release() (
   local tap_key aur_key checkout_commit remote_commit tag_ref="refs/tags/$tag"
   if [[ $candidate == false ]]; then
     tap_key=${RELEASE_TAP_SSH_KEY:?}
-    aur_key=${RELEASE_AUR_SSH_KEY:?}
+    # No AUR key means no AUR account yet: publish the release and tap, and say the AUR was skipped.
+    aur_key=${RELEASE_AUR_SSH_KEY:-}
     unset RELEASE_TAP_SSH_KEY RELEASE_AUR_SSH_KEY
   fi
   checkout_commit=$(git rev-parse --verify HEAD)
@@ -96,6 +97,11 @@ publish_release() (
   publish_channel git@github.com:idle-hands-llc/homebrew-tap.git main github.com \
     'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU' "$tap_key" \
     "$scratch" "$tag" "$output" Casks/cantrip.rb
+  if [[ -z $aur_key ]]; then
+    printf 'Skipped the AUR: the release environment has no RELEASE_AUR_SSH_KEY.\n' |
+      tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    return
+  fi
   publish_channel ssh://aur@aur.archlinux.org/cantrip.git master aur.archlinux.org \
     'SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4' "$aur_key" \
     "$scratch" "$tag" "$output" PKGBUILD .SRCINFO cantrip.install
