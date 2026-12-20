@@ -127,7 +127,7 @@ On Linux, run `make build` (with Qt's `qsb` available), then `make install DESTD
 
 ## Updates and recovery
 
-For packaged installs, update with Homebrew or your Arch package manager as described in the [README](../README.md#upgrade-or-remove). While idle, run `cantrip restart` or reopen the upgraded Mac app. Prefer a forward fix; for later releases you can reinstall the previous matching package if necessary. Back up settings and important recordings privately before any downgrade.
+For packaged installs, update with Homebrew, the release downloads or your Arch package manager as described in the [README](../README.md#upgrade-or-remove). While idle, run `cantrip restart` or reopen the upgraded Mac app. Prefer a forward fix; for later releases you can reinstall the previous matching package if necessary. Back up settings and important recordings privately before any downgrade.
 
 ## Source builds
 
@@ -146,7 +146,7 @@ Before downgrading to a version that doesn't recognize custom IDs, run `cantrip 
 For either package, while idle run `cantrip setup --remove` **before** uninstalling the package. This clears setup state, not your config or recordings.
 
 - **Linux:** Removal disables the Cantrip user units, unlinks the plugin, and removes the generated Lua file and any bar widget that setup added. Follow the printed `dofile(...)` removal instructions and run `hyprctl reload`. Then run `sudo pacman -R cantrip`; for a source build instead use `make uninstall` from the installing checkout. `uv` and Hugging Face caches (normally under `~/.cache/uv` and `~/.cache/huggingface`) can be shared with other tools. Remove only entries you no longer need.
-- **Mac:** Removal unregisters the login item and quits Cantrip. Then run `brew uninstall --cask idle-hands-llc/tap/cantrip`. For a source build, remove `macos/build/Cantrip.app` and remove `~/.local/bin/cantrip` only if it is a symlink into that bundle. You can revoke Microphone and Accessibility in System Settings. FluidAudio manages the model cache under `~/Library/Application Support/FluidAudio/Models`; remove only unneeded model entries. The source-build signing identity is not erased automatically.
+- **Mac:** Removal unregisters the login item and quits Cantrip. Then run `brew uninstall --cask idle-hands-llc/tap/cantrip`, or move `/Applications/Cantrip.app` to the Trash if you installed the release zip. For a source build, remove `macos/build/Cantrip.app` and remove `~/.local/bin/cantrip` only if it is a symlink into that bundle. You can revoke Microphone and Accessibility in System Settings. FluidAudio manages the model cache under `~/Library/Application Support/FluidAudio/Models`; remove only unneeded model entries. The source-build signing identity is not erased automatically.
 
 ### Erasing private data
 

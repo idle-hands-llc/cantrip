@@ -9,12 +9,13 @@ render() {
     return 2
   fi
   local tag=$1 zip_sha=$2 source_sha=$3 output=$4
-  local version pkgver templates source_url base_version candidate asset
+  local version templates source_url
+  # Set by release_tag; candidate and linux_asset are unused here.
+  # shellcheck disable=SC2034
+  local base_version candidate pkgver asset linux_asset
   templates=$(dirname -- "${BASH_SOURCE[0]}")
   release_tag "$tag" || return 2
   version=${tag#v}
-  pkgver=${base_version}
-  if $candidate; then pkgver+=rc${tag##*.}; fi
   source_url=$(release_source_url "$tag")
   if [[ ! $zip_sha =~ ^[a-f0-9]{64}$ || ! $source_sha =~ ^[a-f0-9]{64}$ ]]; then
     printf 'cantrip: expected lowercase SHA-256 checksums for zip and source tarball\n' >&2

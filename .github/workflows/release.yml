@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: read # list the merged PRs in the preflight summary
     outputs:
       commit: ${{ steps.preflight.outputs.commit }}
       candidate: ${{ steps.preflight.outputs.candidate }}
@@ -41,13 +41,36 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: bash scripts/release/prepare-aur.sh "$TAG"
 
-  release:
+  # Builds and checks the Arch package without credentials. The signing job attaches it.
+  linux-package:
     needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.commit }}
+          persist-credentials: false
+      - name: Build and check the Arch package
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bash scripts/release/build-linux.sh "$TAG" "$RUNNER_TEMP/linux-package"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-package
+          path: ${{ runner.temp }}/linux-package/
+          if-no-files-found: error
+
+  release:
+    needs: [preflight, linux-package]
     environment: release
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
-      contents: write
+      actions: read # fetch the Arch package artifact from this run
+      contents: write # create the release and attach its files
     env:
       TAG: ${{ github.ref_name }}
     steps:
@@ -57,6 +80,10 @@ jobs:
           persist-credentials: false
       - name: Set release output directory
         run: printf 'OUTPUT=%s/cantrip-release\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Fetch the Arch package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name linux-package --dir "$OUTPUT"
       - name: Build, sign, notarize and render
         env:
           SOURCE_SHA256: ${{ needs.preflight.outputs.source_sha }}

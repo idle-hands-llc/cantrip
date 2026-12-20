@@ -42,6 +42,11 @@ check_package() {
       return 1
     fi
   done
+  # The release build ships only a package that passed every check above.
+  if [[ -n ${EXPORT_DIR:-} ]]; then
+    mkdir -p -- "$EXPORT_DIR"
+    cp -- "$package" "$EXPORT_DIR/"
+  fi
 }
 
 check_package

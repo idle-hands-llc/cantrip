@@ -16,13 +16,28 @@ Requires Apple Silicon and macOS 14 (Sonoma) or later.
 brew install --cask idle-hands-llc/tap/cantrip
 ```
 
-Open **Cantrip** from Applications. Setup walks you through Microphone and Accessibility permissions, the editable shortcut, the first model download and loading, and starting Cantrip at login. If a step fails, follow the prompt and choose **Retry**. The menu bar's **Setup** item reopens setup. Homebrew puts `cantrip` on your PATH.
+Or install without Homebrew. Download `Cantrip-<version>-arm64.zip` and its `.sha256` file from the [latest release](https://github.com/idle-hands-llc/cantrip/releases/latest) into one folder. Then, in that folder, replacing `<version>` with the release version (for example `0.1.0`):
+
+```sh
+shasum -a 256 -c Cantrip-<version>-arm64.zip.sha256 &&
+  ditto -x -k Cantrip-<version>-arm64.zip /Applications
+```
+
+Open **Cantrip** from Applications. Setup walks you through Microphone and Accessibility permissions, the editable shortcut, the first model download and loading, and starting Cantrip at login. If a step fails, follow the prompt and choose **Retry**. The menu bar's **Setup** item reopens setup. Homebrew puts `cantrip` on your PATH; without Homebrew, add `/Applications/Cantrip.app/Contents/MacOS` to your PATH to run `cantrip` in a terminal.
 
 ### Linux
 
 Requires an x86-64 Arch-based system, Hyprland **0.56.2 or later** with a **Lua** config, a user systemd session, and a working default microphone via PulseAudio or PipeWire's PulseAudio compatibility layer. Omarchy is optional.
 
-Until Cantrip is on the AUR, build its package from the latest release:
+Download `cantrip-<version>-1-x86_64.pkg.tar.zst` and its `.sha256` file from the [latest release](https://github.com/idle-hands-llc/cantrip/releases/latest) into one folder. Then, in that folder, replacing `<version>` with the release version (for example `0.1.0`):
+
+```sh
+sha256sum -c cantrip-<version>-1-x86_64.pkg.tar.zst.sha256 &&
+  sudo pacman -U cantrip-<version>-1-x86_64.pkg.tar.zst &&
+  cantrip setup
+```
+
+Or build the package from the latest release's source:
 
 ```sh
 sudo pacman -S --needed base-devel &&
@@ -47,12 +62,12 @@ If insertion is unclear, check the field before pasting again. `cantrip copy` co
 
 ## Upgrade or remove
 
-- **Mac:** While idle, run `brew upgrade --cask idle-hands-llc/tap/cantrip`, then reopen Cantrip. Homebrew quits the app during replacement. `cantrip restart` relaunches a running app or opens it if stopped.
-- **Linux:** Upgrade by building the newer release's package the same way, or, once Cantrip is on the AUR, with your normal `yay` system update. If the AUR package is behind the latest release, build that release the same way. Then run `cantrip restart` while idle (or sign out and back in). Existing services and the Omarchy panel may be running the old version until then.
+- **Mac:** While idle, run `brew upgrade --cask idle-hands-llc/tap/cantrip`, then reopen Cantrip. Homebrew quits the app during replacement. Without Homebrew, quit Cantrip, move `/Applications/Cantrip.app` to the Trash, install the newer zip the same way and reopen Cantrip. `cantrip restart` relaunches a running app or opens it if stopped.
+- **Linux:** Upgrade by installing or building the newer release's package the same way, or, once Cantrip is on the AUR, with your normal `yay` system update. If the AUR package is behind the latest release, install that release's package the same way. Then run `cantrip restart` while idle (or sign out and back in). Existing services and the Omarchy panel may be running the old version until then.
 
 Upgrades preserve setup. Cantrip will tell you if a new version needs a setup change. `cantrip restart` refuses while a dictation is in progress; finish or cancel it first.
 
-To remove Cantrip, run **`cantrip setup --remove` first**. On Linux, also remove the `dofile(...)` line if setup prints one, then reload Hyprland. Remove the package with `brew uninstall --cask idle-hands-llc/tap/cantrip` on Mac or `sudo pacman -R cantrip` on Linux. Normal removal keeps your settings, recordings and model caches; see [uninstall and retained data](docs/usage.md#uninstall).
+To remove Cantrip, run **`cantrip setup --remove` first**. On Linux, also remove the `dofile(...)` line if setup prints one, then reload Hyprland. Remove the package with `brew uninstall --cask idle-hands-llc/tap/cantrip` on Mac (or move `/Applications/Cantrip.app` to the Trash if you installed the zip) or `sudo pacman -R cantrip` on Linux. Normal removal keeps your settings, recordings and model caches; see [uninstall and retained data](docs/usage.md#uninstall).
 
 ## Privacy and limitations
 

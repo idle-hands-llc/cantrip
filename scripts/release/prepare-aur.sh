@@ -9,8 +9,9 @@ prepare_aur() (
     release_error 'usage: prepare-aur.sh TAG'
     return 2
   fi
-  local tag=$1 scratch source_sha placeholder
+  local tag=$1 scratch source_sha placeholder image
   release_tag "$tag"
+  image=$(release_arch_image)
   if [[ $candidate == true ]]; then
     release_error 'AUR publication is only for stable releases'
     return 1
@@ -22,7 +23,7 @@ prepare_aur() (
   printf -v placeholder '%064d' 0
   release_render "$tag" "$placeholder" "$source_sha" "$scratch"
   tar -C "$scratch" -cf - PKGBUILD cantrip.install |
-    docker run --rm -i --platform linux/amd64 archlinux bash -euc '
+    docker run --rm -i --platform linux/amd64 "$image" bash -euc '
       useradd --create-home builder
       tar -xf - -C /home/builder
       chown -R builder:builder /home/builder

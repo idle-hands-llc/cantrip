@@ -138,17 +138,57 @@ func TestPreflightReleaseTag(t *testing.T) {
 	}
 }
 
+// sourceFixture writes the archive GitHub serves for v0.1.0 if the tag names the checked-out commit.
+func sourceFixture(t *testing.T) string {
+	t.Helper()
+	archive := filepath.Join(t.TempDir(), "source.tar.gz")
+	mustRun(t, filepath.Join(releaseScripts(t), "../.."), nil, "bash", "-c",
+		`git archive --prefix=cantrip-0.1.0/ HEAD | gzip -n > "$1"`, "bash", archive)
+	return archive
+}
+
+// sourceEnv serves archive as the v0.1.0 source download and leaves git real.
+func sourceEnv(t *testing.T, archive string) []string {
+	t.Helper()
+	tools := t.TempDir()
+	if err := os.Symlink(filepath.Join(releaseScripts(t), "testdata", "curl"), filepath.Join(tools, "curl")); err != nil {
+		t.Fatal(err)
+	}
+	return []string{"PATH=" + tools + ":" + os.Getenv("PATH"), "SOURCE_FIXTURE=" + archive}
+}
+
+// A tag moved after preflight must not change the source that the release builds and publishes.
+func TestReleaseSourceMatchesCheckout(t *testing.T) {
+	root := filepath.Join(releaseScripts(t), "../..")
+	archive := sourceFixture(t)
+	env := sourceEnv(t, archive)
+	check := func() (string, error) {
+		return run(t, root, env, "bash", "-c",
+			`source scripts/release/common.sh && release_source_sha256 v0.1.0 "$1"`, "bash", t.TempDir())
+	}
+	out, err := check()
+	if want := fmt.Sprintf("%x", sha256.Sum256([]byte(get(t, archive)))); err != nil || strings.TrimSpace(out) != want {
+		t.Fatalf("matching archive: %v\n%s\nwant checksum %s", err, out, want)
+	}
+	// The same layout from another commit is what a moved tag serves.
+	mustRun(t, t.TempDir(), nil, "bash", "-c", `git init -q &&
+		git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null \
+			commit -q --allow-empty -m moved &&
+		git archive --prefix=cantrip-0.1.0/ HEAD | gzip -n > "$1"`, "bash", archive)
+	if out, err := check(); err == nil || !strings.Contains(out, "source archive is from") {
+		t.Fatalf("archive from another commit was accepted: %v\n%s", err, out)
+	}
+}
+
 func TestPrepareAURMetadata(t *testing.T) {
 	if os.Getenv("CANTRIP_TEST_RELEASE_ARCH") != "1" {
 		t.Skip("set CANTRIP_TEST_RELEASE_ARCH=1 to run makepkg in the Arch container")
 	}
 	scripts := releaseScripts(t)
 	dir := t.TempDir()
-	archive, outputs := filepath.Join(dir, "source.tar.gz"), filepath.Join(dir, "outputs")
-	source := "Source archive fixture\n"
-	put(t, archive, source)
-	env := []string{"PATH=" + filepath.Join(scripts, "testdata") + ":" + os.Getenv("PATH"),
-		"SOURCE_FIXTURE=" + archive, "GITHUB_OUTPUT=" + outputs}
+	archive, outputs := sourceFixture(t), filepath.Join(dir, "outputs")
+	source := get(t, archive)
+	env := append(sourceEnv(t, archive), "GITHUB_OUTPUT="+outputs)
 	mustRun(t, dir, env, "bash", filepath.Join(scripts, "prepare-aur.sh"), "v0.1.0")
 	values := map[string]string{}
 	for _, line := range strings.Split(get(t, outputs), "\n") {
@@ -319,9 +359,16 @@ func TestPublishReleaseOrder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			asset := "Cantrip-" + tc.tag[1:] + "-arm64.zip"
-			zip := "Pretend signed and stapled ZIP\n"
-			put(t, filepath.Join(dir, asset), zip)
-			put(t, filepath.Join(dir, asset+".sha256"), fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(zip)), asset))
+			var pkg string
+			for _, f := range fixtures {
+				if f.tag == tc.tag {
+					pkg = "cantrip-" + f.pkgver + "-1-x86_64.pkg.tar.zst"
+				}
+			}
+			for name, content := range map[string]string{asset: "Pretend signed and stapled ZIP\n", pkg: "Pretend Arch package\n"} {
+				put(t, filepath.Join(dir, name), content)
+				put(t, filepath.Join(dir, name+".sha256"), fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(content)), name))
+			}
 			for _, file := range []string{"notes.md", "cantrip.rb", "PKGBUILD", "cantrip.install", ".SRCINFO"} {
 				put(t, filepath.Join(dir, file), file+" fixture\n")
 			}
@@ -384,9 +431,9 @@ func TestPublishReleaseOrder(t *testing.T) {
 			}
 			if !fails {
 				// Both paths attach the channel files; on stable they let a failed tap or AUR push be finished by hand.
-				attach, attachments := "gh release create", []string{"--prerelease", asset, asset + ".sha256", "cantrip.rb", "PKGBUILD", "cantrip.install"}
+				attach, attachments := "gh release create", []string{"--prerelease", asset, asset + ".sha256", pkg, pkg + ".sha256", "cantrip.rb", "PKGBUILD", "cantrip.install"}
 				if tc.tag == "v0.1.0" {
-					attach, attachments = "gh release upload", []string{asset, asset + ".sha256", "cantrip.rb", "PKGBUILD", ".SRCINFO", "cantrip.install"}
+					attach, attachments = "gh release upload", []string{asset, asset + ".sha256", pkg, pkg + ".sha256", "cantrip.rb", "PKGBUILD", ".SRCINFO", "cantrip.install"}
 				}
 				args := map[string]bool{}
 				for _, entry := range strings.Split(logText, "\n") {

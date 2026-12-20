@@ -38,7 +38,7 @@ publish_release() (
   local tag=$1 output=$2 scratch file
   release_tag "$tag"
   output=$(cd "$output" && pwd -P)
-  local -a files=(notes.md "$asset" "$asset.sha256" cantrip.rb PKGBUILD cantrip.install)
+  local -a files=(notes.md "$asset" "$asset.sha256" "$linux_asset" "$linux_asset.sha256" cantrip.rb PKGBUILD cantrip.install)
   if [[ $candidate == false && $dry_run == false ]]; then files+=(.SRCINFO); fi
   for file in "${files[@]}"; do
     if [[ ! -s $output/$file ]]; then
@@ -46,7 +46,7 @@ publish_release() (
       return 1
     fi
   done
-  (cd "$output" && shasum -a 256 -c "$asset.sha256")
+  (cd "$output" && shasum -a 256 -c "$asset.sha256" "$linux_asset.sha256")
   if [[ $dry_run == true ]]; then
     if [[ $candidate == true ]]; then
       printf 'Would create GitHub prerelease %s (no channel updates).\n' "$tag"
@@ -75,7 +75,8 @@ publish_release() (
 
   if [[ $candidate == true ]]; then
     gh release create "$tag" --verify-tag --prerelease --title "$tag" --notes-file "$output/notes.md" \
-      "$output/$asset" "$output/$asset.sha256" "$output/cantrip.rb" "$output/PKGBUILD" "$output/cantrip.install"
+      "$output/$asset" "$output/$asset.sha256" "$output/$linux_asset" "$output/$linux_asset.sha256" \
+      "$output/cantrip.rb" "$output/PKGBUILD" "$output/cantrip.install"
     return
   fi
 
@@ -85,7 +86,7 @@ publish_release() (
   gh release create "$tag" --verify-tag --draft --title "$tag" --notes-file "$output/notes.md"
   # The channel files ride along so a failed tap or AUR push can be finished by hand from the
   # release itself; a rerun would rebuild and re-sign a zip with a different checksum.
-  gh release upload "$tag" "$output/$asset" "$output/$asset.sha256" \
+  gh release upload "$tag" "$output/$asset" "$output/$asset.sha256" "$output/$linux_asset" "$output/$linux_asset.sha256" \
     "$output/cantrip.rb" "$output/PKGBUILD" "$output/.SRCINFO" "$output/cantrip.install"
   mkdir "$scratch/verify"
   gh release download "$tag" --pattern "$asset" --dir "$scratch/verify"
