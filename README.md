@@ -25,11 +25,11 @@ Requires an x86-64 Arch-based system, Hyprland **0.56.2 or later** with a **Lua*
 Until Cantrip is on the AUR, build its package from the latest release:
 
 ```sh
-mkdir -p cantrip-pkg && cd cantrip-pkg
-curl -fLO https://github.com/idle-hands-llc/cantrip/releases/latest/download/PKGBUILD
-curl -fLO https://github.com/idle-hands-llc/cantrip/releases/latest/download/cantrip.install
-makepkg -si
-cantrip setup
+mkdir -p cantrip-pkg && cd cantrip-pkg &&
+  curl -fLO https://github.com/idle-hands-llc/cantrip/releases/latest/download/PKGBUILD &&
+  curl -fLO https://github.com/idle-hands-llc/cantrip/releases/latest/download/cantrip.install &&
+  makepkg -si &&
+  cantrip setup
 ```
 
 Run setup in your Hyprland session, without `sudo`. Launching **Cantrip** from the application menu or running `cantrip` without arguments also starts or resumes first run. Wait for the recognizer to download and load. Setup asks before adding the shortcut include to Hyprland or adding the Omarchy bar widget. If you decline the include, follow the printed instructions to bind the shortcut yourself. Rerun `cantrip setup` to retry an incomplete step.
