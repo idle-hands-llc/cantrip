@@ -25,7 +25,8 @@ Requires an x86-64 Arch-based system, Hyprland **0.56.2 or later** with a **Lua*
 Until Cantrip is on the AUR, build its package from the latest release:
 
 ```sh
-mkdir -p cantrip-pkg && cd cantrip-pkg &&
+sudo pacman -S --needed base-devel &&
+  mkdir -p cantrip-pkg && cd cantrip-pkg &&
   curl -fLO https://github.com/idle-hands-llc/cantrip/releases/latest/download/PKGBUILD &&
   curl -fLO https://github.com/idle-hands-llc/cantrip/releases/latest/download/cantrip.install &&
   makepkg -si &&
