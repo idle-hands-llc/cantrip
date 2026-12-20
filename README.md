@@ -47,7 +47,7 @@ If insertion is unclear, check the field before pasting again. `cantrip copy` co
 ## Upgrade or remove
 
 - **Mac:** While idle, run `brew upgrade --cask idle-hands-llc/tap/cantrip`, then reopen Cantrip. Homebrew quits the app during replacement. `cantrip restart` relaunches a running app or opens it if stopped.
-- **Linux:** Upgrade by building the newer release's package the same way (once Cantrip is on the AUR, with your normal `yay` system update), then run `cantrip restart` while idle (or sign out and back in). Existing services and the Omarchy panel may be running the old version until then.
+- **Linux:** Upgrade by building the newer release's package the same way, or, once Cantrip is on the AUR, with your normal `yay` system update. If the AUR package is behind the latest release, build that release the same way. Then run `cantrip restart` while idle (or sign out and back in). Existing services and the Omarchy panel may be running the old version until then.
 
 Upgrades preserve setup. Cantrip will tell you if a new version needs a setup change. `cantrip restart` refuses while a dictation is in progress; finish or cancel it first.
 
