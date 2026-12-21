@@ -39,11 +39,21 @@ verify_release_app() {
 }
 
 release_sign() (
-  local scratch=$1 output=$2 number=$3 password keychain identity
+  local scratch=$1 output=$2 number=$3 password keychain identity list entry
+  local -a search=()
   keychain="$scratch/signing.keychain-db"
   password=$(openssl rand -hex 24)
   printf '%s' "$RELEASE_DEVELOPER_ID_P12" | base64 -D > "$scratch/developer-id.p12"
   security create-keychain -p "$password" "$keychain"
+  # codesign --keychain finds the identity, but builds its certificate chain from the user's keychain search list.
+  # Deleting the keychain on exit also removes it from that list.
+  list=$(security list-keychains -d user)
+  while IFS= read -r entry; do
+    [[ $entry == *\"* ]] || continue
+    entry=${entry#*\"}
+    search+=("${entry%\"}")
+  done <<< "$list"
+  security list-keychains -d user -s "$keychain" ${search[@]+"${search[@]}"}
   security set-keychain-settings -lut 3600 "$keychain"
   security unlock-keychain -p "$password" "$keychain"
   security import "$scratch/developer-id.p12" -k "$keychain" -P "$RELEASE_DEVELOPER_ID_PASSWORD" -T /usr/bin/codesign
