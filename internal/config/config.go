@@ -34,7 +34,7 @@ const DefaultConfigTemplate = `# cantrip — cross-platform voice-to-text (Linux
 # Single hotkey toggle: press once to talk, press again to paste.
 # First-run setup writes a local-only config if you don't have one yet, and
 # needs internet once to download the speech model. Saved edits apply within
-# a few seconds; "cantrip status" reports an edit that doesn't load.
+# a few seconds; an edit that doesn't load is reported and changes nothing.
 
 hotkey = "CTRL + SPACE"
 language = "en"

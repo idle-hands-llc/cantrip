@@ -123,6 +123,7 @@ type Daemon struct {
 	loadConfigFn      func(string) (config.Config, error)
 	syncBindingFn     func(hotkey string) error
 	configStamp       fileStamp // The config file as New read it.
+	startHotkey       string    // The shortcut New loaded, or "" if the config did not load.
 	// How often dictation re-reads the focused window; zero means targetPollInterval.
 	targetInterval time.Duration
 
@@ -188,8 +189,11 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 			fmt.Fprintf(os.Stderr, "[cantrip] error: %s\n", cfgErr)
 		}
 		cfg = config.Default()
-	} else if cfgErr == "" {
+	}
+	var startHotkey string
+	if cfgErr == "" {
 		_, _ = platform.SyncBinding(hyprLuaPath, cfg.Hotkey, cliBinPath, false)
+		startHotkey = cfg.Hotkey
 	}
 
 	store := config.ThemeStore()
@@ -216,6 +220,7 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		phase:              "idle",
 		style:              cfg.GlowStyle,
 		configStamp:        loaded,
+		startHotkey:        startHotkey,
 	}
 	d.syncBindingFn = func(hotkey string) error {
 		_, err := platform.SyncBinding(hyprLuaPath, hotkey, cliBinPath, true)

@@ -34,12 +34,7 @@ func statFile(path string) fileStamp {
 // watchConfig applies edits saved to config.toml in any editor, as `cantrip config` does.
 // It waits until the file looks the same on two polls so it does not read a half-written save.
 func (d *Daemon) watchConfig(ctx context.Context, interval time.Duration) {
-	d.mu.Lock()
-	var bound string // Unknown until a config loads and its shortcut is synced.
-	if d.configErr == "" {
-		bound = d.cfg.Hotkey
-	}
-	d.mu.Unlock()
+	bound := d.startHotkey // A dictation can load a newer config before this runs.
 	applied, pending := d.configStamp, d.configStamp
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -60,7 +55,7 @@ func (d *Daemon) watchConfig(ctx context.Context, interval time.Duration) {
 }
 
 // applyConfigEdit reloads the saved config and moves the global shortcut if it changed.
-// An invalid edit keeps the running settings; the error goes to status and a notification.
+// An invalid edit keeps the running settings and shows a notification.
 // It returns the shortcut that is now bound, or "" when that is unknown.
 func (d *Daemon) applyConfigEdit(bound string) string {
 	d.reload()

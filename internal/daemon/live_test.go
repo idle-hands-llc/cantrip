@@ -48,7 +48,7 @@ func TestSavedConfigEditsApplyWithoutReloadCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.cfg, d.configStamp = cfg, statFile(d.configPath)
+	d.cfg, d.configStamp, d.startHotkey = cfg, statFile(d.configPath), cfg.Hotkey
 	notices, bound := make(chan string, 4), make(chan string, 4)
 	d.notifyFn = func(_, body string) { notices <- body }
 	var refuse atomic.Bool
@@ -151,12 +151,15 @@ func TestDictationGlowFollowsTheFocusedWindow(t *testing.T) {
 	setFocus(platform.Target{Monitor: "side", Rect: []float64{0, 0, 800, 600}})
 	waitForFrame("on the newly focused window", func(m overlay.Message) bool { return m.State == "listening" && m.Monitor == "side" })
 	ov.mu.Lock()
-	for _, m := range ov.events {
-		if m.State == "listening" && m.Rect == nil {
-			t.Fatalf("a failed window lookup moved the glow to the whole monitor: %+v", m)
-		}
+	i := slices.IndexFunc(ov.events, func(m overlay.Message) bool { return m.State == "listening" && m.Rect == nil })
+	var flashed overlay.Message
+	if i >= 0 {
+		flashed = ov.events[i]
 	}
 	ov.mu.Unlock()
+	if i >= 0 {
+		t.Fatalf("a failed window lookup moved the glow to the whole monitor: %+v", flashed)
+	}
 
 	d.mu.Lock()
 	d.cfg.GlowTarget = "monitor" // As a reload during dictation would.
