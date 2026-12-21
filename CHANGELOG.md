@@ -18,4 +18,4 @@
 ### Glow
 
 - Seventeen voice-reactive styles, with Horizon as the default. Use `cantrip theme` to create, fork, check and preview a local GLSL theme on Mac or Linux.
-- While you dictate, the glow follows the focused window, or its monitor with `glow_target = "monitor"`, so it shows where the text will go.
+- While you dictate, the glow follows the focused window when it moves or when focus changes, so it shows where the text will go.

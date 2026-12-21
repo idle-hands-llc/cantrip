@@ -76,7 +76,7 @@ func (d *Daemon) applyConfigEdit(bound string) string {
 	return hotkey
 }
 
-// followTarget keeps the glow on the focused window, or its monitor, while dictation listens.
+// followTarget keeps the glow on the focused window, or monitor, while dictation listens.
 // That window receives the text at Stop, so the glow follows it when it moves or when focus
 // changes. It reads glow_target each time so a saved edit applies mid-dictation.
 func (d *Daemon) followTarget(seq uint64) {
