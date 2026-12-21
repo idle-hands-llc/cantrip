@@ -122,6 +122,7 @@ type Daemon struct {
 	prepareThemeFn    func(context.Context, string, [32]byte) (*themes.Artifact, error)
 	loadConfigFn      func(string) (config.Config, error)
 	syncBindingFn     func(hotkey string) error
+	configStamp       fileStamp // The config file as New read it.
 	// How often dictation re-reads the focused window; zero means targetPollInterval.
 	targetInterval time.Duration
 
@@ -179,6 +180,7 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		cfgErr = fmt.Sprintf("cannot initialize config (%s): %v", configPath, err)
 		fmt.Fprintf(os.Stderr, "[cantrip] error: %s\n", cfgErr)
 	}
+	loaded := statFile(configPath) // Before Load, so a save during startup still counts as an edit.
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		if cfgErr == "" {
@@ -213,6 +215,7 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		lastError:          cfgErr,
 		phase:              "idle",
 		style:              cfg.GlowStyle,
+		configStamp:        loaded,
 	}
 	d.syncBindingFn = func(hotkey string) error {
 		_, err := platform.SyncBinding(hyprLuaPath, hotkey, cliBinPath, true)
@@ -467,7 +470,7 @@ func (d *Daemon) Start() Response {
 		d.cueFn("start", sounds)
 	}
 	go d.captureLoop(stream, doneCh, seq, captureAudio.rate, captureAudio.noiseFloor, true)
-	go d.followTarget(seq, cfg.GlowTarget)
+	go d.followTarget(seq)
 	if escapeDone != nil {
 		go d.watchDictationEscape(seq, escapeDone)
 	}

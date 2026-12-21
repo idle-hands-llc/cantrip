@@ -2,12 +2,14 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,16 +48,22 @@ func TestSavedConfigEditsApplyWithoutReloadCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.cfg = cfg
+	d.cfg, d.configStamp = cfg, statFile(d.configPath)
 	notices, bound := make(chan string, 4), make(chan string, 4)
 	d.notifyFn = func(_, body string) { notices <- body }
-	d.syncBindingFn = func(hotkey string) error { bound <- hotkey; return nil }
+	var refuse atomic.Bool
+	d.syncBindingFn = func(hotkey string) error {
+		bound <- hotkey
+		if refuse.Load() {
+			return errors.New("shortcut taken")
+		}
+		return nil
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go d.watchConfig(ctx, 5*time.Millisecond)
-	time.Sleep(20 * time.Millisecond) // Let the watcher record the starting file.
 
-	save("hotkey = 'CTRL + ALT + SPACE'\nglow_style = 'notch'\n")
+	save("hotkey = 'CTRL + ALT + SPACE'\nglow_style = 'notch'\n") // Saved while the daemon starts.
+	go d.watchConfig(ctx, 5*time.Millisecond)
 	waitForState(t, d, "the saved style", func(s StateSnapshot) bool { return s.GlowStyle == "notch" })
 	if hotkey := receive(t, bound); hotkey != "CTRL + ALT + SPACE" {
 		t.Fatalf("bound %q after a hotkey edit", hotkey)
@@ -79,6 +87,18 @@ func TestSavedConfigEditsApplyWithoutReloadCommand(t *testing.T) {
 	if len(bound) != 0 {
 		t.Fatalf("rebound an unchanged hotkey: %q", <-bound)
 	}
+
+	refuse.Store(true)
+	save("hotkey = 'CTRL + SHIFT + SPACE'\nglow_style = 'orbit'\n")
+	receive(t, bound)
+	if notice := receive(t, notices); !strings.Contains(notice, "not active") {
+		t.Fatalf("a refused hotkey notified %q", notice)
+	}
+	refuse.Store(false)
+	save("hotkey = 'CTRL + ALT + SPACE'\nglow_style = 'orbit'\n") // Back to the earlier shortcut.
+	if hotkey := receive(t, bound); hotkey != "CTRL + ALT + SPACE" {
+		t.Fatalf("the save after a refused hotkey bound %q", hotkey)
+	}
 }
 
 func TestDictationGlowFollowsTheFocusedWindow(t *testing.T) {
@@ -96,7 +116,10 @@ func TestDictationGlowFollowsTheFocusedWindow(t *testing.T) {
 		focused = target
 		mu.Unlock()
 	}
-	d.currentTargetFn = func(string) platform.Target {
+	d.currentTargetFn = func(mode string) platform.Target {
+		if mode == "monitor" {
+			return platform.Target{Monitor: "monitor"}
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		return focused
@@ -128,10 +151,15 @@ func TestDictationGlowFollowsTheFocusedWindow(t *testing.T) {
 	setFocus(platform.Target{Monitor: "side", Rect: []float64{0, 0, 800, 600}})
 	waitForFrame("on the newly focused window", func(m overlay.Message) bool { return m.State == "listening" && m.Monitor == "side" })
 	ov.mu.Lock()
-	defer ov.mu.Unlock()
 	for _, m := range ov.events {
 		if m.State == "listening" && m.Rect == nil {
 			t.Fatalf("a failed window lookup moved the glow to the whole monitor: %+v", m)
 		}
 	}
+	ov.mu.Unlock()
+
+	d.mu.Lock()
+	d.cfg.GlowTarget = "monitor" // As a reload during dictation would.
+	d.mu.Unlock()
+	waitForFrame("on the monitor after glow_target changed", func(m overlay.Message) bool { return m.State == "listening" && m.Monitor == "monitor" })
 }

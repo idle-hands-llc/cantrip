@@ -35,10 +35,12 @@ func statFile(path string) fileStamp {
 // It waits until the file looks the same on two polls so it does not read a half-written save.
 func (d *Daemon) watchConfig(ctx context.Context, interval time.Duration) {
 	d.mu.Lock()
-	bound := d.cfg.Hotkey
+	var bound string // Unknown until a config loads and its shortcut is synced.
+	if d.configErr == "" {
+		bound = d.cfg.Hotkey
+	}
 	d.mu.Unlock()
-	applied := statFile(d.configPath)
-	pending := applied
+	applied, pending := d.configStamp, d.configStamp
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -59,7 +61,7 @@ func (d *Daemon) watchConfig(ctx context.Context, interval time.Duration) {
 
 // applyConfigEdit reloads the saved config and moves the global shortcut if it changed.
 // An invalid edit keeps the running settings; the error goes to status and a notification.
-// It returns the shortcut that is now bound.
+// It returns the shortcut that is now bound, or "" when that is unknown.
 func (d *Daemon) applyConfigEdit(bound string) string {
 	d.reload()
 	d.mu.Lock()
@@ -74,14 +76,15 @@ func (d *Daemon) applyConfigEdit(bound string) string {
 	}
 	if err := d.syncBindingFn(hotkey); err != nil {
 		d.emitNotify("cantrip", fmt.Sprintf("saved hotkey %s, but it is not active: %v", hotkey, err))
-		return bound
+		return "" // A failed sync can leave either shortcut, so sync again after the next save.
 	}
 	return hotkey
 }
 
-// followTarget keeps the glow on the focused window while dictation listens. That window
-// receives the text at Stop, so the glow follows it when it moves or when focus changes.
-func (d *Daemon) followTarget(seq uint64, mode string) {
+// followTarget keeps the glow on the focused window, or its monitor, while dictation listens.
+// That window receives the text at Stop, so the glow follows it when it moves or when focus
+// changes. It reads glow_target each time so a saved edit applies mid-dictation.
+func (d *Daemon) followTarget(seq uint64) {
 	interval := d.targetInterval
 	if interval <= 0 {
 		interval = targetPollInterval
@@ -89,11 +92,21 @@ func (d *Daemon) followTarget(seq uint64, mode string) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for range ticker.C {
+		d.mu.Lock()
+		mode, live := d.cfg.GlowTarget, d.phase == "listening" && d.sessionSeq == seq
+		d.mu.Unlock()
+		if !live {
+			return
+		}
 		next := d.currentTarget(mode)
 		d.mu.Lock()
 		if d.phase != "listening" || d.sessionSeq != seq {
 			d.mu.Unlock()
 			return
+		}
+		if mode != d.cfg.GlowTarget { // A reload changed it during the lookup.
+			d.mu.Unlock()
+			continue
 		}
 		// A window lookup can fail briefly, for example mid-drag. Keep the last window rather than
 		// flashing the whole monitor.
