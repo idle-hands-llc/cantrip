@@ -121,6 +121,9 @@ type Daemon struct {
 	overlayProbeFn    func(context.Context) error
 	prepareThemeFn    func(context.Context, string, [32]byte) (*themes.Artifact, error)
 	loadConfigFn      func(string) (config.Config, error)
+	syncBindingFn     func(hotkey string) error
+	// How often dictation re-reads the focused window; zero means targetPollInterval.
+	targetInterval time.Duration
 
 	reloadMu        sync.Mutex // Serialize config reloads without blocking capture.
 	themeDevReplies sync.WaitGroup
@@ -210,6 +213,10 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		lastError:          cfgErr,
 		phase:              "idle",
 		style:              cfg.GlowStyle,
+	}
+	d.syncBindingFn = func(hotkey string) error {
+		_, err := platform.SyncBinding(hyprLuaPath, hotkey, cliBinPath, true)
+		return err
 	}
 	if probe, ok := ov.(interface{ Check(context.Context) error }); ok {
 		d.overlayProbeFn = probe.Check
@@ -460,6 +467,7 @@ func (d *Daemon) Start() Response {
 		d.cueFn("start", sounds)
 	}
 	go d.captureLoop(stream, doneCh, seq, captureAudio.rate, captureAudio.noiseFloor, true)
+	go d.followTarget(seq, cfg.GlowTarget)
 	if escapeDone != nil {
 		go d.watchDictationEscape(seq, escapeDone)
 	}
@@ -1123,6 +1131,9 @@ func (d *Daemon) ServeForever() error {
 
 	fmt.Printf("[cantrip] listening on %s\n", d.sockPath)
 	defer d.finishServing()
+	if d.configPath != "" {
+		go d.watchConfig(sigCtx, configPollInterval)
+	}
 
 	for {
 		conn, err := ln.Accept()

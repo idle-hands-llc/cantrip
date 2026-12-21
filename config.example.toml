@@ -1,7 +1,8 @@
 # cantrip — cross-platform voice-to-text (Linux/Hyprland + macOS)
 # Single hotkey toggle: press once to talk, press again to paste.
-# On Linux, make setup from a persistent main checkout creates a local-only
-# config if you don't have one yet. First setup needs internet.
+# First-run setup writes a local-only config if you don't have one yet, and
+# needs internet once to download the speech model. Saved edits apply within
+# a few seconds; "cantrip status" reports an edit that doesn't load.
 
 hotkey = "CTRL + SPACE"
 language = "en"

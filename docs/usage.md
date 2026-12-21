@@ -45,7 +45,7 @@ cantrip config set glow_style custom/my-glow
 
 ## Recognition and cleanup
 
-Open the configuration with `cantrip config` (validates and reloads after editing). The default is `~/.config/cantrip/config.toml`; `cantrip paths --json` reports the CLI's current paths. See [the example TOML](../config.example.toml) for keys and defaults; it is a reference, not a replacement for the local-only setup file.
+Open the configuration with `cantrip config` (validates and reloads after editing). Edits saved in any other editor apply within a few seconds, including a new `hotkey`. An edit that doesn't load leaves the running settings in place; Cantrip shows a notification and `cantrip status` reports the error. The default is `~/.config/cantrip/config.toml`; `cantrip paths --json` reports the CLI's current paths. See [the example TOML](../config.example.toml) for keys and defaults; it is a reference, not a replacement for the local-only setup file.
 
 **Before using a network endpoint** for recognition or cleanup, use a trusted `https://` URL. Cantrip does not enforce TLS. Plain `http://` can expose audio, text and API keys to others on the network. Bundled recognition is different: Linux uses loopback HTTP and Mac uses a local app socket.
 
