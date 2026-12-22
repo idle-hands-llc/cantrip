@@ -49,7 +49,7 @@ func TestSavedConfigEditsApplyWithoutReloadCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.cfg, d.configStamp, d.startHotkey = cfg, statFile(d.configPath), cfg.Hotkey
+	d.cfg, d.configStamp = cfg, statFile(d.configPath)
 	notices, bound := make(chan string, 4), make(chan string, 4)
 	d.notifyFn = func(_, body string) { notices <- body }
 	var refuse atomic.Bool
@@ -85,8 +85,8 @@ func TestSavedConfigEditsApplyWithoutReloadCommand(t *testing.T) {
 
 	save("hotkey = 'CTRL + ALT + SPACE'\nglow_style = 'orbit'\n")
 	waitForState(t, d, "the fixed config", func(s StateSnapshot) bool { return s.GlowStyle == "orbit" && s.LastError == "" })
-	if len(bound) != 0 {
-		t.Fatalf("rebound an unchanged hotkey: %q", <-bound)
+	if hotkey := receive(t, bound); hotkey != "CTRL + ALT + SPACE" {
+		t.Fatalf("bound %q after a style edit", hotkey)
 	}
 
 	refuse.Store(true)
@@ -121,12 +121,13 @@ func TestConfigEditPublishesBindingFailureAndRecovery(t *testing.T) {
 		}
 		return state
 	}
-	bound := d.applyConfigEdit("CTRL + SPACE")
-	if bound != "" || !strings.Contains(readState().LastError, "shortcut taken") {
+	d.applyConfigEdit()
+	if !strings.Contains(readState().LastError, "shortcut taken") {
 		t.Fatal("binding failure was not published to state.json")
 	}
 	d.syncBindingFn = func(string) error { return nil }
-	if d.applyConfigEdit(bound) != hotkey || readState().LastError != "" {
+	d.applyConfigEdit()
+	if readState().LastError != "" {
 		t.Fatal("binding recovery was not published to state.json")
 	}
 }
@@ -134,28 +135,15 @@ func TestConfigEditPublishesBindingFailureAndRecovery(t *testing.T) {
 func TestConfigEditRestoresHotkeyChangedByTheCLI(t *testing.T) {
 	d := themeTestDaemon(t, &stubOverlay{})
 	d.configPath = filepath.Join(t.TempDir(), "config.toml")
-	save := func(hotkey string) {
-		t.Helper()
-		if err := os.WriteFile(d.configPath, []byte("hotkey = '"+hotkey+"'\n"+testASRDisabledTOML), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(d.configPath, []byte("hotkey = 'CTRL + SPACE'\n"+testASRDisabledTOML), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	var active string
+	d.HandleCommand("reload")
+	// The CLI bound another shortcut, then an editor put the old one back before the daemon looked.
+	active := "CTRL + RETURN"
 	d.syncBindingFn = func(hotkey string) error { active = hotkey; return nil }
-	save("CTRL + SPACE")
-	d.HandleCommand("reload")
-	bound := "CTRL + SPACE"
-
-	save("CTRL + RETURN") // The CLI saves, binds and reloads before the watcher looks.
-	active = "CTRL + RETURN"
-	d.HandleCommand("reload")
-	save("CTRL + SPACE") // An editor puts the old shortcut back.
-	if bound = d.applyConfigEdit(bound); active != "CTRL + SPACE" || bound != active {
-		t.Fatalf("config has CTRL + SPACE, active %q, bound %q", active, bound)
-	}
-	active = ""
-	if d.applyConfigEdit(bound); active != "" {
-		t.Fatalf("an unchanged shortcut was bound again: %q", active)
+	if d.applyConfigEdit(); active != "CTRL + SPACE" {
+		t.Fatalf("config has CTRL + SPACE, but %q is active", active)
 	}
 }
 

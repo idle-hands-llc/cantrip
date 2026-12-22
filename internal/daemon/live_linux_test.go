@@ -47,9 +47,7 @@ func TestLinuxLiveRebindPreservesConflictingLua(t *testing.T) {
 			if err := os.WriteFile(cfg, []byte("hotkey = '"+hotkey+"'\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if bound := d.applyConfigEdit(d.startHotkey); bound != "" {
-				t.Fatalf("live rebind reported a refused binding active: %q", bound)
-			}
+			d.applyConfigEdit()
 			if state := d.HandleCommand("status").State; state == nil || !strings.Contains(state.LastError, "not active") {
 				t.Fatalf("live rebind did not report the binding refusal: %+v", state)
 			}
@@ -64,9 +62,7 @@ func TestLinuxLiveRebindPreservesConflictingLua(t *testing.T) {
 			if err := os.Rename(lua, lua+".saved"); err != nil {
 				t.Fatal(err)
 			}
-			if bound := d.applyConfigEdit(""); bound != hotkey {
-				t.Fatalf("retry after moving the conflict: %q", bound)
-			}
+			d.applyConfigEdit()
 			binding := hypr.ManagedLua{Path: lua, Owner: hypr.LuaOwner(stateDir), CLI: cli}
 			if err := binding.Check(hotkey); err != nil {
 				t.Fatal(err)

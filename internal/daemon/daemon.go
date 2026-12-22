@@ -125,7 +125,6 @@ type Daemon struct {
 	loadConfigFn      func(string) (config.Config, error)
 	syncBindingFn     func(hotkey string) error
 	configStamp       fileStamp // The config file as New read it.
-	startHotkey       string    // The shortcut synchronized at startup, or "" on failure.
 	// How often dictation re-reads the focused window; zero means targetPollInterval.
 	targetInterval time.Duration
 
@@ -195,13 +194,11 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		cfg = config.Default()
 	}
 	stateDir := config.StateDir()
-	var startHotkey, hotkeyErr string
+	var hotkeyErr string
 	if cfgErr == "" && runtime.GOOS != "linux" {
 		if _, err := platform.SyncBindingInStateDir(stateDir, hyprLuaPath, cfg.Hotkey, cliBinPath, false); err != nil {
 			hotkeyErr = fmt.Sprintf("hotkey binding is not active: %v", err)
 			fmt.Fprintf(os.Stderr, "[cantrip] %s\n", hotkeyErr)
-		} else {
-			startHotkey = cfg.Hotkey
 		}
 	}
 
@@ -230,7 +227,6 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		phase:              "idle",
 		style:              cfg.GlowStyle,
 		configStamp:        loaded,
-		startHotkey:        startHotkey,
 	}
 	d.syncBindingFn = func(hotkey string) error {
 		_, err := platform.SyncBindingInStateDir(stateDir, hyprLuaPath, hotkey, cliBinPath, true)
@@ -1141,8 +1137,6 @@ func (d *Daemon) ServeForever() error {
 		if err := d.syncBindingFn(d.cfg.Hotkey); err != nil {
 			d.hotkeyErr = fmt.Sprintf("hotkey binding is not active: %v", err)
 			fmt.Fprintf(os.Stderr, "[cantrip] %s\n", d.hotkeyErr)
-		} else {
-			d.startHotkey = d.cfg.Hotkey
 		}
 	}
 

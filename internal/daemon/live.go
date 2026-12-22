@@ -34,7 +34,6 @@ func statFile(path string) fileStamp {
 // watchConfig applies edits saved to config.toml in any editor, as `cantrip config` does.
 // It waits until the file looks the same on two polls so it does not read a half-written save.
 func (d *Daemon) watchConfig(ctx context.Context, interval time.Duration) {
-	bound := d.startHotkey // A dictation can load a newer config before this runs.
 	applied, pending := d.configStamp, d.configStamp
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -50,28 +49,25 @@ func (d *Daemon) watchConfig(ctx context.Context, interval time.Duration) {
 			continue
 		}
 		applied = now
-		bound = d.applyConfigEdit(bound)
+		d.applyConfigEdit()
 	}
 }
 
-// applyConfigEdit reloads the saved config and moves the global shortcut if it changed.
+// applyConfigEdit reloads the saved config and makes its hotkey the active global shortcut.
+// It syncs after every edit because `cantrip config set` can change the shortcut from another
+// process. Syncing a shortcut that is already active changes nothing.
 // An invalid edit keeps the running settings and shows a notification.
-// It returns the shortcut that is now bound, or "" when that is unknown.
-func (d *Daemon) applyConfigEdit(bound string) string {
-	d.mu.Lock()
-	loaded := d.cfg.Hotkey
-	d.mu.Unlock()
+func (d *Daemon) applyConfigEdit() {
 	d.reload()
 	d.mu.Lock()
 	hotkey, configErr := d.cfg.Hotkey, d.configErr
 	d.mu.Unlock()
 	if configErr != "" {
 		d.emitNotify("cantrip", configErr)
-		return bound
+		return
 	}
-	// `cantrip config set` binds and reloads by itself, so a different loaded hotkey means bound is out of date.
-	if hotkey == bound && loaded == bound || d.syncBindingFn == nil {
-		return bound
+	if d.syncBindingFn == nil {
+		return
 	}
 	var bindingErr string
 	if err := d.syncBindingFn(hotkey); err != nil {
@@ -86,9 +82,7 @@ func (d *Daemon) applyConfigEdit(bound string) string {
 	}
 	if bindingErr != "" {
 		d.emitNotify("cantrip", bindingErr)
-		return "" // A failed sync can leave either shortcut, so sync again after the next save.
 	}
-	return hotkey
 }
 
 // followTarget keeps the glow on the focused window, or monitor, while dictation listens.
