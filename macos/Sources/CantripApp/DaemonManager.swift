@@ -170,6 +170,7 @@ final class DaemonManager: ObservableObject {
     private let hostBridge: HostBridge
     private let localRecognition: ParakeetEngine
 
+    private var accessibilityPrompted = false
     private(set) lazy var setup = SetupLaunch(run: { [weak self] args in
         guard let self else { throw CancellationError() }
         let environment = await self.resolveCLIEnvironment()
@@ -189,8 +190,16 @@ final class DaemonManager: ObservableObject {
         } else {
             Self.openPrivacySettings("Microphone")
         }
-    }, accessibilityStatus: HostBridge.hasAccessibility, requestAccessibility: {
-        if !HostBridge.requestAccessibility() { Self.openPrivacySettings("Accessibility") }
+    }, accessibilityStatus: HostBridge.hasAccessibility, requestAccessibility: { [weak self] in
+        guard let self else { return }
+        // macOS shows its prompt once per launch, with its own button for System Settings. Open
+        // Settings only on a later click, so it does not cover the prompt.
+        if self.accessibilityPrompted {
+            Self.openPrivacySettings("Accessibility")
+        } else {
+            self.accessibilityPrompted = true
+            _ = HostBridge.requestAccessibility()
+        }
     }, loginItem: MainAppLoginItem(), tapStatus: { [weak self] in
         self?.setupHotkeyTap() ?? .waiting
     }, startManager: { [weak self] in self?.startAll() })

@@ -30,8 +30,15 @@ final class SetupWindow: NSObject, NSWindowDelegate {
             } else if self.window.isVisible {
                 self.window.orderOut(nil)
                 if let previous = self.previousKeyWindow, previous.isVisible { previous.makeKey() }
+                NSWindow.leaveDockAfterLastWindow()
             }
         }.store(in: &observers)
+        // System Settings covers Setup while someone grants access there, so come back once it is granted.
+        setup.$accessibilityGranted.removeDuplicates().scan((false, false)) { ($0.1, $1 == false) }
+            .sink { [weak self] wasOff, isOff in
+                guard wasOff, !isOff, let self, self.window.isVisible else { return }
+                self.window.bringToFront()
+            }.store(in: &observers)
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak setup] _ in
             Task { await setup?.refresh() }
         }.store(in: &observers)
@@ -263,7 +270,6 @@ private struct SetupView: View {
             case .enabled: return ("Start at login enabled", true)
             case .requiresApproval: return ("Approval required. Allow Cantrip in Login Items.", false)
             case .notRegistered: return ("Start Cantrip when you log in so your hotkey is available.", false)
-            case .unavailable: return ("Login item unavailable. Check Login Items in System Settings.", false)
             case nil: return ("Checking the login item…", false)
             }
         }
@@ -285,7 +291,7 @@ private struct SetupView: View {
             return nil
         case .loginItem:
             switch setup.loginStatus {
-            case .requiresApproval, .unavailable: return "Open Login Items"
+            case .requiresApproval: return "Open Login Items"
             case .notRegistered: return "Enable Start at Login"
             default: return nil
             }

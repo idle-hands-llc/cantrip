@@ -311,7 +311,7 @@ final class SetupLaunch: ObservableObject {
                     }
                 case .loginItem:
                     if loginItem.status == .notRegistered { try loginItem.register() }
-                    if loginItem.status == .requiresApproval || loginItem.status == .unavailable { loginItem.openSettings() }
+                    if loginItem.status == .requiresApproval { loginItem.openSettings() }
                 }
             } catch {
                 guard current(window) else { return }

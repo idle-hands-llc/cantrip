@@ -2,11 +2,21 @@ import AppKit
 import SwiftUI
 
 extension NSWindow {
-    /// macOS can refuse activation to a menu bar app, which would leave a new window behind the active app.
+    /// While a window is open, Cantrip is in the Dock and Cmd-Tab, so a covered window can be found again.
     func bringToFront() {
-        NSApp.activate()
+        NSApp.setActivationPolicy(.regular)
+        // macOS declines the cooperative activate() here, which leaves the window without focus.
+        NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
         orderFrontRegardless()
+    }
+
+    /// Call when a window closes. Without one, Cantrip is only a menu bar app.
+    static func leaveDockAfterLastWindow() {
+        Task { @MainActor in
+            guard !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) else { return }
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
 }
 
@@ -51,6 +61,7 @@ final class PanelWindow: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         manager.closePicker(.window)
+        NSWindow.leaveDockAfterLastWindow()
         // Drop the hidden view after the current event so it cannot reopen the picker.
         Task { if !window.isVisible { window.contentViewController = nil } }
     }

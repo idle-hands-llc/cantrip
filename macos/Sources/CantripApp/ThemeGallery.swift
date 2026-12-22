@@ -41,6 +41,7 @@ final class ThemeGalleryWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         manager.closePicker(.gallery)
         if let previous = previousKeyWindow, previous.isVisible { previous.makeKey() }
+        NSWindow.leaveDockAfterLastWindow()
     }
 }
 

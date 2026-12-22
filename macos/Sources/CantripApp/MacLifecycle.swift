@@ -4,7 +4,7 @@ import Foundation
 import ServiceManagement
 
 enum LoginItemStatus {
-    case enabled, requiresApproval, notRegistered, unavailable
+    case enabled, requiresApproval, notRegistered
 }
 
 @MainActor
@@ -23,8 +23,7 @@ struct MainAppLoginItem: LoginItemService {
         switch service.status {
         case .enabled: return .enabled
         case .requiresApproval: return .requiresApproval
-        case .notRegistered: return .notRegistered
-        default: return .unavailable
+        default: return .notRegistered // macOS reports notFound for an app that was never registered.
         }
     }
 
