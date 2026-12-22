@@ -32,6 +32,10 @@ leaf=rejected.ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.m
 jq --arg root "$scratch/artifacts" --arg leaf "$leaf" \
     'del(.builtin_index) | .custom = {cache_root: $root, leaf: $leaf}' "$request" > "$scratch/rejected.json"
 expect_status 3 "$host" "$scratch/rejected.json"
+# A broken packaged shader is our fault, so it must not reject the custom theme.
+cp -R "$app" "$scratch/Broken.app"
+find "$scratch/Broken.app" -name EdgeGlow.metal -exec sh -c 'printf "this is not Metal;\n" > "$1"' _ {} \;
+expect_status 2 "$scratch/Broken.app/Contents/MacOS/CantripApp" "$scratch/rejected.json"
 
 cli="$app/Contents/MacOS/cantrip"
 sources=$("$cli" theme path)

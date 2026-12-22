@@ -466,7 +466,7 @@ linux_setup_probe() {
     config)
       if [[ $cli_link_status == blocked ]]; then printf 'cannot verify the stable CLI link at %s; move the conflicting entry aside and retry config\n' "$cli_link"; return 1; fi
       if [[ $next == config || $config_present == false ]]; then printf 'create the local setup configuration; retry config\n'; return 2; fi
-      if [[ $cli_link_status == repair ]]; then printf 'stable CLI link missing or dangling at %s; retry config\n' "$cli_link"; return 2; fi ;;
+      if [[ $cli_link_status == repair ]]; then printf 'stable CLI link at %s is missing, broken or starts another Cantrip; retry config\n' "$cli_link"; return 2; fi ;;
     model)
       if ! linux_bundled; then printf 'recognizer is managed separately; no provider was contacted\n'; return 3; fi
       linux_require_tools systemctl timeout curl || return 5

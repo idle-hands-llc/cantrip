@@ -181,6 +181,13 @@ func TestCompilePortableFixtures(t *testing.T) {
 	})
 }
 
+func TestUndefinedHelperIsAThemeRejection(t *testing.T) {
+	tool := testTool(t, `printf 'ERROR: Linking fragment stage: No function definition (body) found: \n    helper(f1;\n'; exit 3`)
+	if err := runCompiler(t.Context(), t.TempDir(), tool, "probe.frag"); !errors.Is(err, errThemeCheck) || !strings.Contains(err.Error(), "helper(") {
+		t.Fatalf("undefined helper: %v", err)
+	}
+}
+
 func testTool(t *testing.T, script string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "test compiler")

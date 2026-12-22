@@ -1,6 +1,7 @@
 package setup_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -146,6 +147,46 @@ func TestSetupPublishesVersionBeforePlatformActivation(t *testing.T) {
 	}
 	if st, err := store.Start(); err != nil || !st.CanRun || !st.ActivationPending || st.RecordedVersion != 1 {
 		t.Fatalf("after prerequisites: %+v, %v", st, err)
+	}
+}
+
+func TestSetupUpgradeDropsUnfinishedRepair(t *testing.T) {
+	root := t.TempDir()
+	path, cfg := filepath.Join(root, "setup.json"), filepath.Join(root, "config.toml")
+	version := func(needed uint) setup.Store {
+		return setup.Store{Path: path, Policy: setup.Policy{
+			Needed: needed, MinimumCompatible: 1, TrackActivation: true, Steps: []setup.Step{{ID: "units"}},
+		}}
+	}
+	finish := func(store setup.Store) setup.Status {
+		t.Helper()
+		if err := store.Prepare(cfg, install.Paths{}, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Record("units", setup.Completed); err != nil {
+			t.Fatal(err)
+		}
+		st, err := store.Status()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	finish(version(1))
+	var saved map[string]any
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &saved) != nil {
+		t.Fatalf("read setup record: %v", err)
+	}
+	saved["activation_repair"] = true
+	if data, err = json.Marshal(saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st := finish(version(2)); !st.ActivationPending || st.ActivationRepair {
+		t.Fatalf("upgrade kept the old repair: %+v", st)
 	}
 }
 

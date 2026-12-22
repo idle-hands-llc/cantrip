@@ -1314,7 +1314,7 @@ func TestInstalledLinuxChecklistRepairsOnlySafeStableCLILinks(t *testing.T) {
 		t.Fatalf("first run: %v\n%s", err, out)
 	}
 	link := filepath.Join(f.home, "state/cantrip/cli")
-	for _, state := range []string{"missing", "dangling", "regular file"} {
+	for _, state := range []string{"missing", "dangling", "another install", "regular file"} {
 		t.Run(state, func(t *testing.T) {
 			if err := os.Remove(link); err != nil {
 				t.Fatal(err)
@@ -1322,6 +1322,12 @@ func TestInstalledLinuxChecklistRepairsOnlySafeStableCLILinks(t *testing.T) {
 			switch state {
 			case "dangling":
 				if err := os.Symlink(filepath.Join(f.home, "absent"), link); err != nil {
+					t.Fatal(err)
+				}
+			case "another install":
+				other := filepath.Join(f.home, "old-cantrip")
+				writeFile(t, other, "#!/bin/sh\n", 0o700)
+				if err := os.Symlink(other, link); err != nil {
 					t.Fatal(err)
 				}
 			case "regular file":
@@ -1577,6 +1583,7 @@ func (f installedLinuxFixture) runAfterMenu(t *testing.T, input string, beforeAn
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	_ = reader.Close() // Only the child may hold the read end, so a write after it exits fails.
 	pipe := bufio.NewReader(stdout)
 	var before strings.Builder
 	for !strings.Contains(before.String(), "q to quit: ") {

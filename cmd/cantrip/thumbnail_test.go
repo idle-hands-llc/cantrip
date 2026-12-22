@@ -132,6 +132,7 @@ while [ ! -e "$HOME/release" ]; do /bin/sleep 0.02; done
 		}
 	}
 	for _, out := range []*bytes.Buffer{&a, &b} {
+		result = themes.ThumbnailResult{} // Do not let the first reply fill gaps in the second.
 		if err := json.Unmarshal(out.Bytes(), &result); err != nil || result.Status != "ready" || result.Path == "" || result.Revision != builtin.Revision {
 			t.Fatalf("thumbnail result: %v: %s", err, out)
 		}

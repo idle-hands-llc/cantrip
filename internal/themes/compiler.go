@@ -162,10 +162,10 @@ func runCompiler(ctx context.Context, dir, tool, sourceName string, args ...stri
 		if sourceName != "" {
 			// Some qsb versions discard linker diagnostics. For glslang, keep
 			// source-line errors primary when a syntax error also breaks linking.
-			missingRender := strings.Contains(text, "No function definition (body) found:") &&
-				strings.Contains(text, "\n    render(") && !shaderLocation.MatchString(text)
+			missingBody := strings.Contains(text, "No function definition (body) found:")
+			missingRender := missingBody && strings.Contains(text, "\n    render(") && !shaderLocation.MatchString(text)
+			rejected = missingBody
 			if missingRender {
-				rejected = true
 				text = fmt.Sprintf("%s: check that the fragment defines `vec4 render(Shape s)`\n%s", sourceName, text)
 			} else if !diag.discarded && strings.TrimSpace(text) == "Shader baking failed:" {
 				rejected = true

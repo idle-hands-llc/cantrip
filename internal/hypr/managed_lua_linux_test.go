@@ -76,3 +76,37 @@ func TestManagedLuaUpdatesUnmodifiedLegacyBinding(t *testing.T) {
 		t.Fatalf("generated Lua was not removed: %v", err)
 	}
 }
+
+func TestManagedLuaWorksThroughLinkedConfigFolders(t *testing.T) {
+	for _, link := range []string{"config", "config/cantrip"} {
+		t.Run(link, func(t *testing.T) {
+			dir := t.TempDir()
+			dotfiles := filepath.Join(dir, "dotfiles")
+			if err := os.MkdirAll(dotfiles, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, link)), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(dotfiles, filepath.Join(dir, link)); err != nil {
+				t.Fatal(err)
+			}
+			binding := ManagedLua{Path: filepath.Join(dir, "config/cantrip/hypr.lua"), Owner: filepath.Join(dir, "setup-hypr-lua"), CLI: filepath.Join(dir, "cli")}
+			if err := binding.Install("CTRL + SPACE", true, func() error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if err := binding.Check("CTRL + SPACE"); err != nil {
+				t.Fatal(err)
+			}
+			if err := binding.Remove(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Lstat(binding.Path); !os.IsNotExist(err) {
+				t.Fatalf("generated Lua was not removed: %v", err)
+			}
+			if target, err := os.Readlink(filepath.Join(dir, link)); err != nil || target != dotfiles {
+				t.Fatalf("the config link changed: %q, %v", target, err)
+			}
+		})
+	}
+}

@@ -50,7 +50,13 @@ enum GlowPipeline {
               let source = try? String(contentsOf: shader, encoding: .utf8) else {
             throw MissingShaderResources(detail: "packaged EdgeGlow.metal is missing or unreadable")
         }
-        let library = try makeLibrary(device: device, source: source, stage: "Metal compilation (packaged EdgeGlow.metal)")
+        let library: MTLLibrary
+        do {
+            library = try makeLibrary(device: device, source: source, stage: "Metal compilation (packaged EdgeGlow.metal)")
+        } catch let error as RejectedShader {
+            // Our own shader failed, so this says nothing about a custom theme.
+            throw MissingShaderResources(detail: "packaged EdgeGlow.metal did not compile: \(error.detail)")
+        }
         guard let vertex = library.makeFunction(name: "vertex_fullscreen"),
               let fragment = library.makeFunction(name: "fragment_edge_glow") else {
             throw MissingShaderResources(detail: "packaged EdgeGlow.metal is missing built-in shader functions")

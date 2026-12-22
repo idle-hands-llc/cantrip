@@ -247,6 +247,7 @@ func (s Store) save(r record) error {
 	if r.Version < s.Policy.Needed && s.status(r).NextStep == "" {
 		r.Version = s.Policy.Needed
 		r.ActivationPending = s.Policy.TrackActivation
+		r.ActivationRepair = false // An unfinished repair must not limit the new version's activation.
 	}
 	data, err := json.Marshal(r)
 	if err != nil {

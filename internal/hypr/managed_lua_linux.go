@@ -173,9 +173,28 @@ func (m ManagedLua) generated(body string, recorded bool) bool {
 	return false
 }
 
-// openLuaDir walks from a pinned root without following any links. Publication
-// and removal use the resulting directory handle, not a second path lookup.
+// resolveLuaDir follows links in the part of path that exists, so a dotfile
+// manager can link ~/.config or ~/.config/cantrip.
+func resolveLuaDir(path string) (string, error) {
+	for dir := path; ; dir = filepath.Dir(dir) {
+		real, err := filepath.EvalSymlinks(dir)
+		if err == nil {
+			return filepath.Join(real, strings.TrimPrefix(path, dir)), nil
+		}
+		if !errors.Is(err, os.ErrNotExist) || dir == filepath.Dir(dir) {
+			return "", err
+		}
+	}
+}
+
+// openLuaDir resolves linked parents once, then walks from a pinned root without
+// following any links. Publication and removal use the resulting directory
+// handle, not a second path lookup.
 func openLuaDir(path string, create bool) (*os.Root, error) {
+	path, err := resolveLuaDir(path)
+	if err != nil {
+		return nil, err
+	}
 	root, err := os.OpenRoot("/")
 	if err != nil {
 		return nil, err

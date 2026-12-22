@@ -122,6 +122,8 @@ func linuxConfig(paths install.Paths, w io.Writer) error {
 		linkStatus = "repair"
 	} else if err != nil || !target.Mode().IsRegular() || target.Mode().Perm()&0o111 == 0 {
 		linkStatus = "blocked"
+	} else if own, err := os.Stat(paths.CLI); err == nil && !os.SameFile(own, target) {
+		linkStatus = "repair" // The shortcut would start another installed copy.
 	}
 	return json.NewEncoder(w).Encode(struct {
 		Expected      linuxSetupConfig `json:"expected"`
