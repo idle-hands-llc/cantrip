@@ -5,6 +5,9 @@
 referencing those rows; do not recompute it. `configured_style` is the effective
 local choice and `missing_configured_style` identifies a choice absent from the
 catalog. `discovery_error` describes a custom-directory read failure, if any.
+`configuration_error` describes a `config.toml` that failed to load. After a
+validation error `configured_style` is still the decoded choice; after a read or
+decode error it is empty, so show the error and no current choice, not a default.
 
 Each row's `thumbnail` and each successful `theme thumbnail` JSON reply use:
 
