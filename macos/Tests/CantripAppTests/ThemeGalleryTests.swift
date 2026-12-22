@@ -44,7 +44,7 @@ final class ThemeGalleryTests: XCTestCase {
     }
 
     @MainActor
-    func testPanelWindowHandsOffToGalleryWithoutDroppingTheCatalog() async throws {
+    func testPanelWindowStaysOpenBehindTheGallery() async throws {
         _ = NSApplication.shared
         let root = try fixtureRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -64,9 +64,11 @@ final class ThemeGalleryTests: XCTestCase {
         window.appearance = NSAppearance(named: .darkAqua)
         try await capture("panel-window-dark", window: window)
         try sendKey("\r", code: 36, window: window)
-        try await waitUntil { self.visibleGallery != nil && !window.isVisible }
-        XCTAssertNotNil(manager.pickerCatalog.catalog)
+        try await waitUntil { self.visibleGallery != nil }
         visibleGallery?.close()
+        XCTAssertTrue(window.isVisible)
+        XCTAssertNotNil(manager.pickerCatalog.catalog)
+        window.close()
         XCTAssertNil(manager.pickerCatalog.catalog)
     }
 

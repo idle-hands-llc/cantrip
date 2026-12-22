@@ -82,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reopenRequested = true
         guard launchFinished, let manager else { return }
         reopenRequested = false
-        if manager.setup.isVisible {
+        if manager.setup.isVisible, !manager.startupSucceeded { // First-run setup comes before the panel.
             setupWindow?.show()
         } else {
             if panelWindow == nil {

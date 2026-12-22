@@ -39,9 +39,12 @@ final class PanelWindow: NSObject, NSWindowDelegate {
         if !window.isVisible {
             window.contentViewController = NSHostingController(rootView: PanelView(
                 manager: manager, picker: manager.pickerCatalog, surface: .window,
-                openSetup: { [weak self] in self?.openSetup(); self?.window.close() },
-                openGallery: { [weak self] in self?.openGallery(); self?.window.close() }))
-            if !hasShown { window.center(); hasShown = true }
+                openSetup: openSetup, openGallery: openGallery))
+            // Near where the menu would open, so Setup and the gallery do not cover it.
+            if !hasShown, let screen = NSScreen.main?.visibleFrame {
+                window.setFrameTopLeftPoint(NSPoint(x: screen.maxX - window.frame.width - 20, y: screen.maxY - 20))
+                hasShown = true
+            }
         }
         window.bringToFront()
     }
