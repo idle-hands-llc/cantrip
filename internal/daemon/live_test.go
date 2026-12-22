@@ -131,6 +131,34 @@ func TestConfigEditPublishesBindingFailureAndRecovery(t *testing.T) {
 	}
 }
 
+func TestConfigEditRestoresHotkeyChangedByTheCLI(t *testing.T) {
+	d := themeTestDaemon(t, &stubOverlay{})
+	d.configPath = filepath.Join(t.TempDir(), "config.toml")
+	save := func(hotkey string) {
+		t.Helper()
+		if err := os.WriteFile(d.configPath, []byte("hotkey = '"+hotkey+"'\n"+testASRDisabledTOML), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var active string
+	d.syncBindingFn = func(hotkey string) error { active = hotkey; return nil }
+	save("CTRL + SPACE")
+	d.HandleCommand("reload")
+	bound := "CTRL + SPACE"
+
+	save("CTRL + RETURN") // The CLI saves, binds and reloads before the watcher looks.
+	active = "CTRL + RETURN"
+	d.HandleCommand("reload")
+	save("CTRL + SPACE") // An editor puts the old shortcut back.
+	if bound = d.applyConfigEdit(bound); active != "CTRL + SPACE" || bound != active {
+		t.Fatalf("config has CTRL + SPACE, active %q, bound %q", active, bound)
+	}
+	active = ""
+	if d.applyConfigEdit(bound); active != "" {
+		t.Fatalf("an unchanged shortcut was bound again: %q", active)
+	}
+}
+
 func TestDictationGlowFollowsTheFocusedWindow(t *testing.T) {
 	ov := &stubOverlay{}
 	d := themeTestDaemon(t, ov)

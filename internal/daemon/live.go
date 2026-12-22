@@ -58,6 +58,9 @@ func (d *Daemon) watchConfig(ctx context.Context, interval time.Duration) {
 // An invalid edit keeps the running settings and shows a notification.
 // It returns the shortcut that is now bound, or "" when that is unknown.
 func (d *Daemon) applyConfigEdit(bound string) string {
+	d.mu.Lock()
+	loaded := d.cfg.Hotkey
+	d.mu.Unlock()
 	d.reload()
 	d.mu.Lock()
 	hotkey, configErr := d.cfg.Hotkey, d.configErr
@@ -66,7 +69,8 @@ func (d *Daemon) applyConfigEdit(bound string) string {
 		d.emitNotify("cantrip", configErr)
 		return bound
 	}
-	if hotkey == bound || d.syncBindingFn == nil {
+	// `cantrip config set` binds and reloads by itself, so a different loaded hotkey means bound is out of date.
+	if hotkey == bound && loaded == bound || d.syncBindingFn == nil {
 		return bound
 	}
 	var bindingErr string
