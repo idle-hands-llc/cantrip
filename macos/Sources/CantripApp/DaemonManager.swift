@@ -192,14 +192,11 @@ final class DaemonManager: ObservableObject {
         }
     }, accessibilityStatus: HostBridge.hasAccessibility, requestAccessibility: { [weak self] in
         guard let self else { return }
-        // macOS shows its prompt once per launch, with its own button for System Settings. Open
-        // Settings only on a later click, so it does not cover the prompt.
-        if self.accessibilityPrompted {
-            Self.openPrivacySettings("Accessibility")
-        } else {
-            self.accessibilityPrompted = true
-            _ = HostBridge.requestAccessibility()
-        }
+        // Always ask: it lists Cantrip in System Settings again if the entry was removed. Open Settings
+        // only on a later click, because it would cover the macOS prompt.
+        _ = HostBridge.requestAccessibility()
+        if self.accessibilityPrompted { Self.openPrivacySettings("Accessibility") }
+        self.accessibilityPrompted = true
     }, loginItem: MainAppLoginItem(), tapStatus: { [weak self] in
         self?.setupHotkeyTap() ?? .waiting
     }, startManager: { [weak self] in self?.startAll() })
