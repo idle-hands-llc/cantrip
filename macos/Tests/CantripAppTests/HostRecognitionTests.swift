@@ -33,8 +33,7 @@ final class HostRecognitionTests: XCTestCase {
         defer { try? FileManager.default.removeItem(atPath: root) }
         let path = root + "/host.sock"
         let host = HostBridge(hostSockPath: path, audioSockPath: root + "/audio.sock",
-                              daemonSockPath: root + "/daemon.sock", initialHotkey: "CTRL + SPACE",
-                              recognitionEngine: engine)
+                              daemonSockPath: root + "/daemon.sock", recognitionEngine: engine)
         try host.start()
         defer { host.stop() }
         try run(path)
@@ -52,6 +51,77 @@ final class HostRecognitionTests: XCTestCase {
         }
         guard rc == 0 else { close(fd); throw FixtureError() }
         return fd
+    }
+
+    @MainActor
+    func testHotkeyReconciliationRepairsRapidEditorRestoreWithoutUndoingCLISaves() async throws {
+        let root = "/tmp/cantrip-hotkey-\(UUID().uuidString.prefix(12))"
+        try UnixSocket.validateRuntimeDir(root)
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let hostPath = root + "/host.sock"
+        let daemonPath = root + "/daemon.sock"
+        let listener = try UnixSocket.bindListener(path: daemonPath)
+        defer { close(listener) }
+        let host = HostBridge(hostSockPath: hostPath, audioSockPath: root + "/audio.sock",
+                              daemonSockPath: daemonPath, recognitionEngine: ParakeetEngine(), accessibilityTrusted: { false })
+        try host.start()
+        defer { host.stop() }
+        let pid = getpid()
+        let a = "CTRL + SPACE", b = "OPTION + SPACE"
+        host.configureStartupHotkey(a)
+        host.enableEventTap(daemonPID: pid)
+
+        func saveViaHostSocket(_ hotkey: String) throws {
+            let client = try connectHost(hostPath)
+            defer { close(client) }
+            XCTAssertTrue(UnixSocket.writeAll(fd: client, data: Data("{\"action\":\"hotkey\",\"hotkey\":\"\(hotkey)\"}\n".utf8)))
+            let line = try XCTUnwrap(UnixSocket.readLine(fd: client))
+            let ack = try JSONSerialization.jsonObject(with: line) as? [String: Bool]
+            XCTAssertEqual(ack?["ok"], true)
+        }
+
+        func poll(state: String, reloaded: String, duringReload: @escaping () throws -> Void = {}) async throws {
+            let daemon = Task.detached {
+                var event = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+                guard Darwin.poll(&event, 1, 2_000) == 1 else { throw FixtureError() }
+                let client = accept(listener, nil, nil)
+                guard client >= 0 else { throw FixtureError() }
+                defer { close(client) }
+                UnixSocket.disableSigPipe(fd: client)
+                let line = try XCTUnwrap(UnixSocket.readLine(fd: client))
+                let request = try JSONSerialization.jsonObject(with: line) as? [String: String]
+                XCTAssertEqual(request?["command"], "reload")
+                try duringReload()
+                let response = "{\"ok\":true,\"state\":{\"pid\":\(pid),\"phase\":\"idle\",\"hotkey\":\"\(reloaded)\"}}\n"
+                XCTAssertTrue(UnixSocket.writeAll(fd: client, data: Data(response.utf8)))
+            }
+            await host.reconcileHotkey(state, daemonPID: pid)
+            try await daemon.value
+        }
+
+        try saveViaHostSocket(b)
+        try await poll(state: a, reloaded: b) // CLI synced B; the polled state still says A.
+        XCTAssertTrue(host.hasHotkeyBinding(b))
+
+        try await poll(state: a, reloaded: a) // Editor restored A before the watcher saw B.
+        XCTAssertTrue(host.hasHotkeyBinding(a))
+        XCTAssertFalse(host.hasEnabledHotkey(a, daemonPID: pid), "a repaired binding is not proof of an enabled tap")
+
+        try saveViaHostSocket(b)
+        let c = "SHIFT + SPACE"
+        try await poll(state: a, reloaded: a) { try saveViaHostSocket(c) }
+        XCTAssertTrue(host.hasHotkeyBinding(c), "an in-flight reload must yield to a newer CLI sync")
+
+        let otherPID = pid + 1
+        host.enableEventTap(daemonPID: otherPID)
+        await host.reconcileHotkey(a, daemonPID: otherPID)
+        var event = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+        guard Darwin.poll(&event, 1, 2_000) == 1 else { return XCTFail("expected a socket peer check") }
+        let client = accept(listener, nil, nil)
+        guard client >= 0 else { return XCTFail("could not accept the peer check") }
+        defer { close(client) }
+        XCTAssertNil(UnixSocket.readLine(fd: client), "the wrong socket peer must not receive a reload command")
+        XCTAssertTrue(host.hasHotkeyBinding(c))
     }
 
     private func control(_ action: String, model: String, size: Int? = nil, timeout: TimeInterval = 3) throws -> Data {

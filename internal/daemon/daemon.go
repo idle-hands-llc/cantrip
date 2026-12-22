@@ -63,17 +63,18 @@ type StateSnapshot struct {
 }
 
 type Response struct {
-	OK          bool             `json:"ok"`
-	Phase       string           `json:"phase,omitempty"`
-	Note        string           `json:"note,omitempty"`
-	Skipped     string           `json:"skipped,omitempty"`
-	Canceled    bool             `json:"canceled,omitempty"`
-	DurationSec float64          `json:"duration_sec,omitempty"`
-	Target      *platform.Target `json:"target,omitempty"`
-	Style       string           `json:"style,omitempty"`
-	State       *StateSnapshot   `json:"state,omitempty"`
-	Error       string           `json:"error,omitempty"`
-	ThemeRoots  *ThemeRoots      `json:"theme_roots,omitempty"`
+	OK             bool             `json:"ok"`
+	Phase          string           `json:"phase,omitempty"`
+	Note           string           `json:"note,omitempty"`
+	Skipped        string           `json:"skipped,omitempty"`
+	Canceled       bool             `json:"canceled,omitempty"`
+	DurationSec    float64          `json:"duration_sec,omitempty"`
+	Target         *platform.Target `json:"target,omitempty"`
+	Style          string           `json:"style,omitempty"`
+	State          *StateSnapshot   `json:"state,omitempty"`
+	Error          string           `json:"error,omitempty"`
+	ThemeRoots     *ThemeRoots      `json:"theme_roots,omitempty"`
+	PreviewSession *PreviewSession  `json:"preview_session,omitempty"`
 }
 
 type cleanupSettings struct {
@@ -121,6 +122,10 @@ type Daemon struct {
 	overlayProbeFn    func(context.Context) error
 	prepareThemeFn    func(context.Context, string, [32]byte) (*themes.Artifact, error)
 	loadConfigFn      func(string) (config.Config, error)
+	syncBindingFn     func(hotkey string) error
+	configStamp       fileStamp // The config file as New read it.
+	// How often dictation re-reads the focused window; zero means targetPollInterval.
+	targetInterval time.Duration
 
 	reloadMu        sync.Mutex // Serialize config reloads without blocking capture.
 	themeDevReplies sync.WaitGroup
@@ -134,6 +139,7 @@ type Daemon struct {
 	sessionConfigGen uint64
 	cfg              config.Config
 	configErr        string
+	hotkeyErr        string
 	phase            string
 	sessionSeq       uint64
 	capture          audio.CaptureStream
@@ -156,6 +162,7 @@ type Daemon struct {
 	recordingAudio   recordingAudio
 	recordingCleanup cleanupSettings
 	previewOwner     *previewLease
+	previewDaemonID  string // Initialized under mu on first ordinary preview.
 	previewCancel    context.CancelFunc
 	previewOpening   chan struct{}
 	captureCleanup   chan struct{}
@@ -176,6 +183,7 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		cfgErr = fmt.Sprintf("cannot initialize config (%s): %v", configPath, err)
 		fmt.Fprintf(os.Stderr, "[cantrip] error: %s\n", cfgErr)
 	}
+	loaded := statFile(configPath) // Before Load, so a save during startup still counts as an edit.
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		if cfgErr == "" {
@@ -183,10 +191,8 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 			fmt.Fprintf(os.Stderr, "[cantrip] error: %s\n", cfgErr)
 		}
 		cfg = config.Default()
-	} else if cfgErr == "" {
-		_, _ = platform.SyncBinding(hyprLuaPath, cfg.Hotkey, cliBinPath, false)
 	}
-
+	stateDir := config.StateDir()
 	store := config.ThemeStore()
 	d := &Daemon{
 		themeStore:         store,
@@ -210,6 +216,11 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		lastError:          cfgErr,
 		phase:              "idle",
 		style:              cfg.GlowStyle,
+		configStamp:        loaded,
+	}
+	d.syncBindingFn = func(hotkey string) error {
+		_, err := platform.SyncBindingInStateDir(stateDir, hyprLuaPath, hotkey, cliBinPath, true)
+		return err
 	}
 	if probe, ok := ov.(interface{ Check(context.Context) error }); ok {
 		d.overlayProbeFn = probe.Check
@@ -273,7 +284,7 @@ func (d *Daemon) snapshotUnlocked() StateSnapshot {
 		PostProcessEnabled: d.cfg.PostProcess.Enabled,
 		PostProcessModel:   d.cfg.PostProcess.ResolvedModel(),
 		LastText:           d.lastText,
-		LastError:          d.lastError,
+		LastError:          strings.TrimSpace(d.lastError + " " + d.hotkeyErr),
 		LastLatencyMs:      d.lastLatencyMs,
 		LastASRLatencyMs:   d.lastASRLatencyMs,
 		LastLLMLatencyMs:   d.lastLLMLatencyMs,
@@ -460,6 +471,7 @@ func (d *Daemon) Start() Response {
 		d.cueFn("start", sounds)
 	}
 	go d.captureLoop(stream, doneCh, seq, captureAudio.rate, captureAudio.noiseFloor, true)
+	go d.followTarget(seq)
 	if escapeDone != nil {
 		go d.watchDictationEscape(seq, escapeDone)
 	}
@@ -965,6 +977,7 @@ func (d *Daemon) finishTranscription(ctx context.Context, cancel context.CancelF
 	cancelCopy()
 	var deliveryErr string
 	if copyErr != nil {
+		fmt.Fprintf(os.Stderr, "[cantrip] copy recovered text: %v\n", copyErr)
 		deliveryErr = "Could not copy recovered text to the clipboard. " + keptHint
 	} else if err := resolveRecording(retryPath); err != nil {
 		fmt.Fprintf(os.Stderr, "[cantrip] mark retried recording resolved: %v\n", err)
@@ -1077,6 +1090,9 @@ func (d *Daemon) HandleCommand(cmd string) Response {
 	case "reload":
 		return d.reload()
 	default:
+		if args, ok := strings.CutPrefix(cmd, "preview_stop_if "); ok {
+			return d.stopPreviewCommand(args)
+		}
 		return Response{OK: false, Error: fmt.Sprintf("unknown command: %q", cmd)}
 	}
 }
@@ -1106,6 +1122,16 @@ func (d *Daemon) ServeForever() error {
 		return err
 	}
 
+	// A rejected second daemon must not change the shortcut in Hyprland or the Mac app.
+	if d.configErr == "" && d.syncBindingFn != nil {
+		err := d.syncBindingFn(d.cfg.Hotkey)
+		// The Mac app also reads the shortcut from the daemon at startup, so a late answer is not a failure.
+		if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+			d.hotkeyErr = fmt.Sprintf("hotkey binding is not active: %v", err)
+			fmt.Fprintf(os.Stderr, "[cantrip] %s\n", d.hotkeyErr)
+		}
+	}
+
 	d.mu.Lock()
 	d.overlayQueue = overlay.NewQueue(d.overlay)
 	d.overlay = d.overlayQueue
@@ -1123,6 +1149,9 @@ func (d *Daemon) ServeForever() error {
 
 	fmt.Printf("[cantrip] listening on %s\n", d.sockPath)
 	defer d.finishServing()
+	if d.configPath != "" {
+		go d.watchConfig(sigCtx, configPollInterval)
+	}
 
 	for {
 		conn, err := ln.Accept()

@@ -2,13 +2,43 @@ package daemon
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"math"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/idle-hands-llc/cantrip/internal/audio"
 	"github.com/idle-hands-llc/cantrip/internal/platform"
 )
+
+// PreviewSession is ordinary preview ownership evidence. A refresh never acquires it.
+type PreviewSession struct {
+	DaemonID string `json:"daemon_id"`
+	Session  uint64 `json:"session"`
+	Acquired bool   `json:"acquired"`
+}
+
+func PreviewStopCommand(daemonID, session string) (string, bool) {
+	if len(daemonID) != 26 || strings.Trim(daemonID, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
+		return "", false
+	}
+	seq, err := strconv.ParseUint(session, 10, 64)
+	if err != nil || seq == 0 {
+		return "", false
+	}
+	return fmt.Sprintf("preview_stop_if %s %d", daemonID, seq), true
+}
+
+func (d *Daemon) stopPreviewCommand(args string) Response {
+	id, text, _ := strings.Cut(args, " ")
+	if _, ok := PreviewStopCommand(id, text); !ok {
+		return Response{Error: "invalid preview session"}
+	}
+	seq, _ := strconv.ParseUint(text, 10, 64)
+	return d.stopMatchingPreview(nil, &PreviewSession{DaemonID: id, Session: seq})
+}
 
 type previewLease struct {
 	ctx          context.Context
@@ -74,7 +104,12 @@ func (d *Daemon) startPreview(owner *previewLease, style, mode string) Response 
 	d.target = platform.Target{}
 	d.previewOwner = owner
 	parentCtx := context.Background()
+	var proof *PreviewSession
 	if owner == nil {
+		if d.previewDaemonID == "" {
+			d.previewDaemonID = rand.Text()
+		}
+		proof = &PreviewSession{DaemonID: d.previewDaemonID, Session: seq, Acquired: true}
 		style = d.cfg.GlowStyle
 	} else {
 		owner.seq = seq
@@ -175,7 +210,7 @@ func (d *Daemon) startPreview(owner *previewLease, style, mode string) Response 
 	} else {
 		go d.captureLoop(stream, doneCh, seq, rate, noiseFloor, false)
 	}
-	return Response{OK: true, Phase: "preview", Target: &target, Style: selected, State: &snap}
+	return Response{OK: true, Phase: "preview", Target: &target, Style: selected, State: &snap, PreviewSession: proof}
 }
 
 func (d *Daemon) refreshPreviewTarget(mode string, seq, targetGen uint64) Response {
@@ -191,17 +226,23 @@ func (d *Daemon) refreshPreviewTarget(mode string, seq, targetGen uint64) Respon
 		d.sendFrameLocked("listening", d.overlayLevel, d.overlayBands, d.overlayWave)
 	}
 	style := d.style
+	proof := &PreviewSession{DaemonID: d.previewDaemonID, Session: seq}
 	gen, snap := d.nextStateGenLocked(), d.snapshotUnlocked()
 	d.mu.Unlock()
 	d.writeStateOrdered(gen, snap)
-	return Response{OK: true, Phase: "preview", Target: &target, Style: style, State: &snap}
+	return Response{OK: true, Phase: "preview", Target: &target, Style: style, State: &snap, PreviewSession: proof}
 }
 
 func (d *Daemon) StopPreview() Response { return d.stopPreview(nil) }
 
 func (d *Daemon) stopPreview(owner *previewLease) Response {
+	return d.stopMatchingPreview(owner, nil)
+}
+
+func (d *Daemon) stopMatchingPreview(owner *previewLease, expected *PreviewSession) Response {
 	d.mu.Lock()
-	if d.phase != "preview" || d.previewOwner != owner || (owner != nil && owner.seq != d.sessionSeq) {
+	if d.phase != "preview" || d.previewOwner != owner || (owner != nil && owner.seq != d.sessionSeq) ||
+		(expected != nil && (expected.DaemonID != d.previewDaemonID || expected.Session != d.sessionSeq)) {
 		phase := d.phase
 		d.mu.Unlock()
 		return Response{OK: true, Phase: phase}

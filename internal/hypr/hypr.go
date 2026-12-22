@@ -321,28 +321,6 @@ func quoteLuaString(s string) string {
 	return b.String()
 }
 
-func SyncBinding(hyprLuaPath, hotkey, cliBin string, reload bool) (bool, error) {
-	desired := RenderHyprLua(hotkey, cliBin)
-	if err := os.MkdirAll(filepath.Dir(hyprLuaPath), 0o700); err != nil {
-		return false, err
-	}
-	if prev, err := os.ReadFile(hyprLuaPath); err == nil && string(prev) == desired {
-		return false, nil
-	}
-	if err := os.WriteFile(hyprLuaPath, []byte(desired), 0o600); err != nil {
-		return false, err
-	}
-	if reload {
-		if sock := hyprSocketPath(); sock != "" {
-			if _, err := queryDirect(context.Background(), sock, "/reload"); err == nil {
-				return true, nil
-			}
-		}
-		_ = exec.Command("hyprctl", "reload").Run()
-	}
-	return true, nil
-}
-
 func clamp(v, lo, hi float64) float64 {
 	return math.Max(lo, math.Min(hi, v))
 }

@@ -66,6 +66,10 @@ func SyncBinding(_ string, hotkey, _ string, reload bool) (bool, error) {
 	return true, nil
 }
 
+func SyncBindingInStateDir(_ string, hyprLuaPath, hotkey, cliBin string, reload bool) (bool, error) {
+	return SyncBinding(hyprLuaPath, hotkey, cliBin, reload)
+}
+
 func notificationCommand(ctx context.Context, title, body string) *exec.Cmd {
 	script := `on run argv
 		display notification (item 2 of argv) with title (item 1 of argv)

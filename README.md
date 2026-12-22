@@ -23,7 +23,7 @@ shasum -a 256 -c Cantrip-<version>-arm64.zip.sha256 &&
   ditto -x -k Cantrip-<version>-arm64.zip /Applications
 ```
 
-Open **Cantrip** from Applications. Setup walks you through Microphone and Accessibility permissions, the editable shortcut, the first model download and loading, and starting Cantrip at login. If a step fails, follow the prompt and choose **Retry**. The menu bar's **Setup** item reopens setup. Homebrew puts `cantrip` on your PATH; without Homebrew, add `/Applications/Cantrip.app/Contents/MacOS` to your PATH to run `cantrip` in a terminal.
+Open **Cantrip** from Applications. The checklist shows Microphone, Accessibility, Hotkey, Model and Login Item together. Save the shortcut even if you keep the default, and use the action next to any unfinished step. To check or repair setup later, choose **Setup** in the menu bar or run `cantrip setup`. Homebrew puts `cantrip` on your PATH; without Homebrew, add `/Applications/Cantrip.app/Contents/MacOS` to your PATH to run `cantrip` in a terminal.
 
 ### Linux
 
@@ -48,7 +48,7 @@ sudo pacman -S --needed base-devel &&
   cantrip setup
 ```
 
-Run setup in your Hyprland session, without `sudo`. Launching **Cantrip** from the application menu or running `cantrip` without arguments also starts or resumes first run. Wait for the recognizer to download and load. Setup asks before adding the shortcut include to Hyprland or adding the Omarchy bar widget. If you decline the include, follow the printed instructions to bind the shortcut yourself. Rerun `cantrip setup` to retry an incomplete step.
+Run setup in your Hyprland session, without `sudo`. In the checklist, enter `c` to continue first run in order, a row number or ID to retry one check, `r` to refresh, or `q` to quit. Launching **Cantrip** from the application menu or running `cantrip` without arguments also starts or resumes first run. Setup asks before adding the Hyprland shortcut include or Omarchy bar widget. If you decline the include, follow the printed instructions to bind the shortcut yourself. Rerun `cantrip setup` any time to check or repair an existing install.
 
 Both platforms need internet access for the initial dependency and model downloads. See [Linux setup help](docs/usage.md#linux-setup-and-troubleshooting) or [Mac setup help](docs/usage.md#mac-setup-and-troubleshooting) if setup stalls.
 
@@ -59,6 +59,10 @@ Both platforms need internet access for the initial dependency and model downloa
 3. Press **Escape** to cancel on Mac or on Hyprland when plain Escape is available. `cantrip cancel` also cancels without pasting.
 
 If insertion is unclear, check the field before pasting again. `cantrip copy` copies the full last successful transcript. [`cantrip retry`](docs/usage.md#recordings-and-retry) retries the newest unresolved recording with your **current** recognition and cleanup settings; it copies the result instead of pasting.
+
+## Choose a glow flavor
+
+The Mac menu and Omarchy panel show up to seven flavors: your current choice, recent choices, then built-ins. Choose **More…** on Mac or **More glow themes…** on Omarchy for the full gallery. Built-in stills fill in automatically; render custom thumbnails only for shaders you trust. See [glow flavors and theme authoring](docs/usage.md#visualizations) for preview controls and how to render an offscreen PNG.
 
 ## Upgrade or remove
 
@@ -78,7 +82,7 @@ To remove Cantrip, run **`cantrip setup --remove` first**. On Linux, also remove
 
 ## Build from source
 
-Contributors can use `make setup` and `make update` from a clean `main` checkout in a desktop session. Both platforms need Go (see [go.mod](go.mod)), Make, Git and `jq`. On Linux install the [package runtime dependencies](packaging/aur/PKGBUILD) and Qt 6 Shader Tools (`qsb`). On macOS build natively with Swift **6.2 or later** (Xcode **26 or later**) and a macOS SDK; source setup uses a local signing identity, not Developer ID. See [source-build details](docs/usage.md#source-builds).
+Contributors can use `make setup` and `make update` from a clean `main` checkout in a desktop session. Both platforms need Go (see [go.mod](go.mod)), Make, Git and `jq`. On Linux install the [package runtime dependencies](packaging/aur/PKGBUILD), Qt 6 Shader Tools (`qsb`), a C++17 compiler, pkg-config and the Qt 6 Quick and OpenGL development libraries. On macOS build natively with Swift **6.2 or later** (Xcode **26 or later**) and a macOS SDK; source setup uses a local signing identity, not Developer ID. See [source-build details](docs/usage.md#source-builds).
 
 ## Credits
 

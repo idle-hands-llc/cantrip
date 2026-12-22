@@ -47,9 +47,20 @@ struct ThemeCache: Decodable {
         guard request.cacheIdentity == identity else {
             throw ThemeLoadError("theme cache differs from the daemon's; check its XDG_CACHE_HOME and restart Cantrip")
         }
-        let root = try openRoot()
+        return try Self.readValidatedArtifact(path: path, leaf: request.leaf)
+    }
+
+    static func readArtifact(path: String, leaf: String) throws -> String {
+        guard Self.artifactPattern.firstMatch(in: leaf, range: NSRange(leaf.startIndex..., in: leaf)) != nil else {
+            throw ThemeLoadError("invalid Metal artifact filename")
+        }
+        return try readValidatedArtifact(path: path, leaf: leaf)
+    }
+
+    private static func readValidatedArtifact(path: String, leaf: String) throws -> String {
+        let root = try openRoot(path: path)
         defer { close(root) }
-        let fd = openat(root, request.leaf, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        let fd = openat(root, leaf, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { throw ThemeLoadError("cannot open artifact (missing, inaccessible or a symlink)") }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? file.close() }
@@ -67,12 +78,13 @@ struct ThemeCache: Decodable {
         return source
     }
 
-    private func openRoot() throws -> Int32 {
+    private static func openRoot(path: String) throws -> Int32 {
         // Match the Go store's two Darwin system aliases, without resolving user symlinks.
         let alias = ["/tmp", "/var"].contains { path == $0 || path.hasPrefix($0 + "/") }
         let canonical = alias ? "/private" + path : path
         let parts = canonical.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
-        guard canonical.hasPrefix("/"), !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else {
+        guard canonical.hasPrefix("/"), !canonical.contains("\0"), !parts.isEmpty,
+              parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else {
             throw ThemeLoadError("invalid local theme cache directory")
         }
         let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC

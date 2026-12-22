@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Run from the repository root. Never connect to a live socket.
-for key in $(env | sed -n 's/^\(CANTRIP_[^=]*\)=.*/\1/p'); do unset "$key"; done
+for key in $(env | sed -nE 's/^(CANTRIP_[^=]*)=.*/\1/p'); do unset "$key"; done
 scratch=$(mktemp -d /tmp/mm5.XXXXXX)
 trap 'rm -rf "$scratch"' EXIT
 mkdir -m 700 "$scratch/h" "$scratch/t"

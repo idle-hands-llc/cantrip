@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
@@ -64,6 +65,33 @@ func startFakeDaemon(t *testing.T, sock string, reply string) {
 			_ = c.Close()
 		}
 	}()
+}
+
+func TestGlowStyleSaveReportsReloadDespiteBindingError(t *testing.T) {
+	dir := shortPrivateTempDir(t)
+	sock, host, binding := filepath.Join(dir, "d.sock"), filepath.Join(dir, "host.sock"), filepath.Join(dir, "hypr.lua")
+	startFakeDaemon(t, sock, `{"ok":true}`)
+	var reason string
+	if runtime.GOOS == "darwin" {
+		startFakeDaemon(t, host, `{"ok":false,"error":"hotkey rejected"}`)
+		reason = "hotkey rejected"
+	} else {
+		writeFile(t, binding, "-- manually managed binding\n", 0600)
+		reason = "ownership"
+	}
+	bin := buildTestBin(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "config", "set", "glow_style", "orbit", "--json")
+	cmd.Env = []string{"HOME=" + dir, "PATH=" + dir, "XDG_RUNTIME_DIR=" + dir, "CANTRIP_SOCK=" + sock,
+		"CANTRIP_HOST_SOCK=" + host, "CANTRIP_HYPR_LUA=" + binding}
+	out, err := cmd.Output()
+	var selection themeSelectionResult
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || json.Unmarshal(out, &selection) != nil ||
+		!selection.Saved || !selection.Reloaded || !strings.Contains(selection.Error, reason) {
+		t.Fatalf("save with rejected binding: %v, %s", err, out)
+	}
 }
 
 func TestStatusPreviewKeepsUTF8CharactersIntact(t *testing.T) {
@@ -280,8 +308,19 @@ if [ -e "$DELAY_COPY" ]; then
 fi
 /bin/cat >"$CLIPBOARD"
 `
-	if err := os.WriteFile(filepath.Join(fakeBin, copyHelper), []byte(script), 0o700); err != nil {
+	copyPath := filepath.Join(fakeBin, copyHelper)
+	if err := os.WriteFile(copyPath, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "darwin" {
+		// First-exec checks can queue on macOS; keep them out of the daemon's clipboard deadline.
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		warm := exec.CommandContext(ctx, copyPath)
+		warm.Env = []string{"CLIPBOARD=" + filepath.Join(dir, "warm-clipboard")}
+		if output, err := warm.CombinedOutput(); err != nil {
+			t.Fatalf("warm fake %s: %v, %s", copyHelper, err, output)
+		}
 	}
 	cfg := "sounds = false\n[asr]\nmode = 'remote'\nremote_endpoint = '" + asr.URL + "'\n[postprocess]\nenabled = false\n"
 	if err := os.WriteFile(configPath, []byte(cfg), 0o600); err != nil {
@@ -360,24 +399,29 @@ fi
 	if err := os.WriteFile(delayCopy, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, stderr, err := runCLI("copy")
-	var res daemon.Response
-	if err == nil || json.Unmarshal([]byte(out), &res) != nil || res.OK || res.Error == "" {
-		t.Fatalf("slow helper must get a daemon failure response before the CLI deadline: %v, %s%s", err, out, stderr)
-	}
-	pidText, err := os.ReadFile(delayCopy)
-	if err != nil {
-		t.Fatal(err)
+	// Under load the deadline can fire before the helper records its PID.
+	const maxSlowCopies = 3
+	var pidText []byte
+	for attempt := 1; attempt <= maxSlowCopies && len(pidText) == 0; attempt++ {
+		out, stderr, err := runCLI("copy")
+		var res daemon.Response
+		if err == nil || json.Unmarshal([]byte(out), &res) != nil || res.OK || res.Error == "" {
+			t.Fatalf("slow copy %d must get a daemon failure response before the CLI deadline: %v, %s%s", attempt, err, out, stderr)
+		}
+		if got, err := os.ReadFile(clipboard); err != nil || string(got) != newerClipboard {
+			t.Fatalf("slow copy %d changed the clipboard: %q, %v", attempt, got, err)
+		}
+		pidText, err = os.ReadFile(delayCopy)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(pidText)))
 	if err != nil || pid <= 0 {
-		t.Fatalf("slow clipboard helper didn't start: %q", pidText)
+		t.Fatalf("slow clipboard helper didn't record a PID after up to %d attempts: %q", maxSlowCopies, pidText)
 	}
 	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Fatalf("timed-out clipboard helper can still run (pid %d): %v", pid, err)
-	}
-	if got, err := os.ReadFile(clipboard); err != nil || string(got) != newerClipboard {
-		t.Fatalf("slow helper changed the clipboard: %q, %v", got, err)
 	}
 }
 

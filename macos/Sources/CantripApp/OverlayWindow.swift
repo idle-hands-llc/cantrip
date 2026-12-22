@@ -111,18 +111,6 @@ final class OverlayController: NSObject, MTKViewDelegate {
         return r
     }
 
-    private static func resourceBundle() -> Bundle? {
-        let bundleName = "CantripApp_CantripApp.bundle"
-        let candidates = [Bundle.main.resourceURL, Bundle.main.bundleURL].compactMap { $0 }
-        for base in candidates {
-            let url = base.appendingPathComponent(bundleName)
-            if let bundle = Bundle(url: url) {
-                return bundle
-            }
-        }
-        return nil
-    }
-
     @MainActor
     private func setupMetalWindow() {
         guard let dev = MTLCreateSystemDefaultDevice(),
@@ -132,17 +120,11 @@ final class OverlayController: NSObject, MTKViewDelegate {
         }
         commandQueue = queue
 
-        guard let shaderURL = Self.resourceBundle()?.url(forResource: "EdgeGlow", withExtension: "metal"),
-              let source = try? String(contentsOf: shaderURL, encoding: .utf8),
-              let lib = try? dev.makeLibrary(source: source, options: nil),
-              let vert = lib.makeFunction(name: "vertex_fullscreen"),
-              let frag = lib.makeFunction(name: "fragment_edge_glow") else {
-            NSLog("[cantrip-mac] failed to compile EdgeGlow.metal")
-            return
-        }
-
+        let vert: MTLFunction
         do {
-            bundledPipeline = try dev.makeRenderPipelineState(descriptor: GlowPipeline.descriptor(vertex: vert, fragment: frag))
+            let shader = try GlowPipeline.bundledFunctions(device: dev)
+            vert = shader.vertex
+            bundledPipeline = try dev.makeRenderPipelineState(descriptor: GlowPipeline.descriptor(vertex: vert, fragment: shader.fragment))
         } catch {
             NSLog("[cantrip-mac] pipeline error: \(error)")
             return

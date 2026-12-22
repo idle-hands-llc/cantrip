@@ -48,32 +48,7 @@ func main() {
 
 	switch cmd {
 	case "serve":
-		st, err := setupStore().Start()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "cantrip:", err)
-			return
-		}
-		notifySetup(st)
-		if !st.CanRun {
-			return // Do not trigger a systemd Restart=on-failure loop.
-		}
-		paths, err := resolveRuntimePaths()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "cantrip:", err)
-			os.Exit(1)
-		}
-		d := daemon.New(
-			config.DefaultConfigPath(),
-			config.DefaultHyprLuaPath(),
-			paths.BindingCLI(),
-			paths.StateFile,
-			paths.DaemonSock,
-			overlay.NewClient(paths.OverlaySock),
-		)
-		if err := d.ServeForever(); err != nil {
-			fmt.Fprintf(os.Stderr, "cantrip: %v\n", err)
-			os.Exit(1)
-		}
+		runServe(refreshThemeAuthorKit)
 	case "paths":
 		runPaths(args)
 	case "toggle", "start", "stop", "cancel", "retry", "copy", "reload":
@@ -96,20 +71,7 @@ func main() {
 			os.Exit(1)
 		}
 	case "preview":
-		sub := "toggle"
-		if len(args) > 0 {
-			sub = args[0]
-		}
-		rpc := map[string]string{
-			"start":  "preview_start",
-			"stop":   "preview_stop",
-			"toggle": "preview_toggle",
-		}[sub]
-		if rpc == "" {
-			fmt.Fprintln(os.Stderr, "Usage: cantrip preview [start|stop|toggle]")
-			os.Exit(2)
-		}
-		runDaemonCommand(rpc)
+		runPreview(args)
 	case "demo":
 		runDemo(args)
 	case "setup", "restart":
@@ -122,6 +84,37 @@ func main() {
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
 		usage()
+		os.Exit(1)
+	}
+}
+
+func runServe(refreshAuthorKit func(themes.Store)) {
+	st, err := setupStore().Start()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cantrip:", err)
+		return
+	}
+	notifySetup(st)
+	if !st.CanRun {
+		return // Do not trigger a systemd Restart=on-failure loop.
+	}
+	paths, err := resolveRuntimePaths()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cantrip:", err)
+		os.Exit(1)
+	}
+	d := daemon.New(
+		config.DefaultConfigPath(),
+		config.DefaultHyprLuaPath(),
+		paths.BindingCLI(),
+		paths.StateFile,
+		paths.DaemonSock,
+		overlay.NewClient(paths.OverlaySock),
+	)
+	// Kit filesystem calls may stall. Neither readiness nor shutdown waits for them.
+	go func() { refreshAuthorKit(config.ThemeStore()) }()
+	if err := d.ServeForever(); err != nil {
+		fmt.Fprintf(os.Stderr, "cantrip: %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -513,22 +506,38 @@ func runConfig(args []string) {
 			fmt.Fprintln(os.Stderr, "Usage: cantrip config set <key> <value>")
 			os.Exit(2)
 		}
+		jsonThemeSelection := args[1] == "glow_style" && slices.Equal(args[3:], []string{"--json"})
+		var selection themeSelectionResult
+		fail := func(err error) {
+			if jsonThemeSelection {
+				selection.Error = err.Error()
+				printJSON(selection)
+			}
+			fmt.Fprintln(os.Stderr, "cantrip:", err)
+			os.Exit(1)
+		}
+		var thumbnailRequest *themes.ThumbnailRef
 		if slug, custom := themes.CustomSlug(args[2]); args[1] == "glow_style" && custom {
 			artifact, err := prepareConfiguredTheme(config.ThemeStore(), args[2], slug)
 			if err != nil {
-				fmt.Fprintln(os.Stderr, "cantrip:", err)
-				os.Exit(1)
+				fail(err)
 			}
 			defer artifact.Close()
+			ref := themes.CustomThumbnail(args[2], artifact.SourceRevision())
+			thumbnailRequest = &ref
 		}
 		if err := config.UpdateKey(cfgPath, args[1], args[2]); err != nil {
-			fmt.Fprintf(os.Stderr, "cantrip: %v\n", err)
-			os.Exit(1)
+			fail(err)
 		}
+		selection.Saved, selection.ThumbnailRequest = true, thumbnailRequest
 		reloadRes, err := syncAndReload(cfgPath, fmt.Sprintf("%s in %s", args[1], cfgPath))
+		selection.Reloaded = reloadRes.OK
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "cantrip: %v\n", err)
-			os.Exit(1)
+			fail(err)
+		}
+		if jsonThemeSelection {
+			printJSON(selection)
+			return
 		}
 		if strings.TrimSpace(args[1]) == "asr.mode" && reloadRes.State != nil {
 			want := strings.TrimSpace(args[2])
@@ -597,9 +606,9 @@ func syncAndReload(cfgPath, savedDesc string) (daemon.Response, error) {
 	}
 	res, err := daemon.SendCommand(config.DaemonSockPath(), "reload")
 	if bindErr != nil {
-		return daemon.Response{}, fmt.Errorf("saved %s, but hotkey binding is not active: %w", savedDesc, bindErr)
+		bindErr = fmt.Errorf("saved %s, but hotkey binding is not active: %w", savedDesc, bindErr)
 	}
-	return res, checkDaemonReload(savedDesc, res, err)
+	return res, errors.Join(bindErr, checkDaemonReload(savedDesc, res, err))
 }
 
 func isDaemonAbsentErr(err error) bool {

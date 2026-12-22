@@ -8,7 +8,7 @@ enum LocalRecognitionState: String, Sendable {
 }
 
 enum ModelLoadState: Equatable, Sendable {
-    case downloading(Double), loading, ready, failed(String)
+    case idle, downloading(Double), loading, ready, failed(String)
 }
 
 protocol LocalRecognitionEngine: Sendable {
@@ -29,8 +29,7 @@ actor ParakeetEngine: LocalRecognitionEngine {
     typealias LoadProgress = @Sendable (ModelLoadState) -> Void
     typealias LoadModel = @Sendable (@escaping LoadProgress) async throws -> TranscribeFile
     private let loadModel: LoadModel
-    private var loadProgress: ModelLoadState = .loading
-    private var onLoadProgress: (@Sendable (ModelLoadState) async -> Void)?
+    private var loadProgress: ModelLoadState = .idle
     private var transcribeFile: TranscribeFile?
     private var loadingTask: Task<Void, Never>?
     private var loadWaiters: [UUID: CheckedContinuation<TranscribeFile, Error>] = [:]
@@ -66,10 +65,9 @@ actor ParakeetEngine: LocalRecognitionEngine {
         _ = try? await ensureLoaded()
     }
 
-    func loadForSetup(onProgress: @escaping @Sendable (ModelLoadState) async -> Void) async throws {
-        onLoadProgress = onProgress
-        defer { onLoadProgress = nil }
-        if loadingTask != nil { await onProgress(loadProgress) }
+    func setupLoadState() -> ModelLoadState { loadProgress }
+
+    func loadForSetup() async throws {
         _ = try await ensureLoaded()
     }
 
@@ -85,6 +83,7 @@ actor ParakeetEngine: LocalRecognitionEngine {
                 } else {
                     loadWaiters[id] = waiter
                     if loadingTask == nil {
+                        loadProgress = .loading
                         state = .loading
                         loadingTask = Task { await finishLoading() }
                     }
@@ -96,15 +95,10 @@ actor ParakeetEngine: LocalRecognitionEngine {
     }
 
     private func finishLoading() async {
-        // FluidAudio reports progress from arbitrary queues. Deliver those updates
-        // in order before allowing setup or recognition waiters to proceed.
+        // FluidAudio reports progress from arbitrary queues. Drain it before publishing the final state.
         let (updates, sink) = AsyncStream<ModelLoadState>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        loadProgress = .loading
         let reportProgress = Task {
-            for await progress in updates {
-                loadProgress = progress
-                await onLoadProgress?(progress)
-            }
+            for await progress in updates { loadProgress = progress }
         }
         let result: Result<TranscribeFile, Error>
         do {
@@ -114,8 +108,15 @@ actor ParakeetEngine: LocalRecognitionEngine {
         }
         sink.finish()
         await reportProgress.value
-        transcribeFile = try? result.get()
-        state = transcribeFile == nil ? .modelError : .ready
+        switch result {
+        case .success(let transcribe):
+            transcribeFile = transcribe
+            loadProgress = .ready
+            state = .ready
+        case .failure(let error):
+            loadProgress = .failed(error.localizedDescription)
+            state = .modelError
+        }
         loadingTask = nil
         let waiters = loadWaiters
         loadWaiters.removeAll()

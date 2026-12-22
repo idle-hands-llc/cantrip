@@ -540,30 +540,27 @@ ShellRoot {
     }
   }
 
-  component GlowEffect: ShaderEffect {
-    anchors.fill: parent
+  component LiveGlowEffect: GlowEffect {
     opacity: root.smoothOpacity
-
-    property real u_time: root.animTime
-    property real u_level: root.smoothLevel
-    property real u_radius: root.targetRadius
-    property real u_style: root.targetStyle
-    property vector2d u_resolution: Qt.vector2d(width, height)
-    property vector4d u_rect: root.smoothRect
-    property color u_accent: root.themeAccent
-    property color u_secondary: root.themeSecondary
-    property color u_highlight: root.themeHighlight
-    property color u_warm: root.themeWarm
-    property vector4d u_bands: root.smoothBands
-    property vector4d u_extra: Qt.vector4d(root.holdLevel, root.themeIsLight, root.onsetLevel, root.flowPhase)
-    property vector4d u_w0: root.wave0
-    property vector4d u_w1: root.wave1
-    property vector4d u_w2: root.wave2
-    property vector4d u_w3: root.wave3
-    property vector4d u_w4: root.wave4
-    property vector4d u_w5: root.wave5
-    property vector4d u_w6: root.wave6
-    property vector4d u_w7: root.wave7
+    u_time: root.animTime
+    u_level: root.smoothLevel
+    u_radius: root.targetRadius
+    u_style: root.targetStyle
+    u_rect: root.smoothRect
+    u_accent: root.themeAccent
+    u_secondary: root.themeSecondary
+    u_highlight: root.themeHighlight
+    u_warm: root.themeWarm
+    u_bands: root.smoothBands
+    u_extra: Qt.vector4d(root.holdLevel, root.themeIsLight, root.onsetLevel, root.flowPhase)
+    u_w0: root.wave0
+    u_w1: root.wave1
+    u_w2: root.wave2
+    u_w3: root.wave3
+    u_w4: root.wave4
+    u_w5: root.wave5
+    u_w6: root.wave6
+    u_w7: root.wave7
   }
 
   Variants {
@@ -640,14 +637,14 @@ ShellRoot {
           function onFailedShaderChanged() { effects.syncShader() }
         }
 
-        GlowEffect {
+        LiveGlowEffect {
           visible: effects.working === null
           fragmentShader: Qt.resolvedUrl("edge-glow.frag.qsb")
         }
 
         Component {
           id: customEffect
-          GlowEffect {
+          LiveGlowEffect {
             id: custom
             required property var request
             visible: effects.working === custom

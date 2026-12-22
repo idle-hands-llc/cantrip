@@ -58,6 +58,10 @@ type Status struct {
 	Steps             []Step             `json:"steps"`
 	Outcomes          map[string]Outcome `json:"outcomes"`
 	ActivationPending bool               `json:"activation_pending,omitempty"`
+	ActivationLua     bool               `json:"activation_lua,omitempty"`
+	ActivationRepair  bool               `json:"activation_repair,omitempty"`
+	DofilePending     string             `json:"dofile_pending,omitempty"`
+	BarAttempt        string             `json:"bar_attempt,omitempty"`
 	Notify            bool               `json:"notify"`
 	Message           string             `json:"message,omitempty"`
 }
@@ -67,6 +71,10 @@ type record struct {
 	WorkingVersion    uint               `json:"working_version"`
 	Outcomes          map[string]Outcome `json:"outcomes"`
 	ActivationPending bool               `json:"activation_pending,omitempty"`
+	ActivationLua     bool               `json:"activation_lua,omitempty"`
+	ActivationRepair  bool               `json:"activation_repair,omitempty"`
+	DofilePending     string             `json:"dofile_pending,omitempty"`
+	BarAttempt        string             `json:"bar_attempt,omitempty"`
 }
 
 type Store struct {
@@ -110,7 +118,10 @@ func (s Store) read() (record, error) {
 
 func (s Store) status(r record) Status {
 	st := Status{RecordedVersion: r.Version, NeededVersion: s.Policy.Needed, Steps: s.steps(), Outcomes: r.Outcomes,
-		ActivationPending: s.Policy.TrackActivation && r.Version == s.Policy.Needed && r.ActivationPending}
+		ActivationPending: s.Policy.TrackActivation && r.Version == s.Policy.Needed && r.ActivationPending,
+		ActivationLua:     s.Policy.TrackActivation && r.ActivationLua,
+		ActivationRepair:  s.Policy.TrackActivation && r.ActivationRepair,
+		DofilePending:     r.DofilePending, BarAttempt: r.BarAttempt}
 	for _, step := range st.Steps {
 		if !step.accepts(r.Outcomes[step.ID]) {
 			st.NextStep = step.ID
@@ -197,6 +208,10 @@ func (s Store) Prepare(configPath string, paths install.Paths, explicit bool) er
 }
 
 func (s Store) Record(id string, outcome Outcome) error {
+	return s.recordStep(id, outcome, false)
+}
+
+func (s Store) recordStep(id string, outcome Outcome, reconsider bool) error {
 	r, err := s.read()
 	if err != nil {
 		return err
@@ -212,10 +227,17 @@ func (s Store) Record(id string, outcome Outcome) error {
 		if !step.accepts(outcome) {
 			return fmt.Errorf("invalid outcome %q for setup step %q", outcome, id)
 		}
-		if r.Outcomes[id] != outcome && st.NextStep != id {
+		previous := r.Outcomes[id]
+		// The Linux checklist rechecks widget absence after an explicit No.
+		retireBar := reconsider && id == "bar" && outcome == Declined
+		reconsiderAllowed := reconsider && step.Optional && (previous == Declined || previous == NotApplicable || (previous == Completed && retireBar))
+		if previous != outcome && st.NextStep != id && !reconsiderAllowed {
 			return fmt.Errorf("next setup step is %q, not %q", st.NextStep, id)
 		}
 		r.Outcomes[id] = outcome
+		if id == "bar" && (retireBar || (r.BarAttempt == "verified" && outcome == Completed)) {
+			r.BarAttempt = ""
+		}
 		return s.save(r)
 	}
 	return fmt.Errorf("unknown setup step %q", id)
@@ -225,6 +247,7 @@ func (s Store) save(r record) error {
 	if r.Version < s.Policy.Needed && s.status(r).NextStep == "" {
 		r.Version = s.Policy.Needed
 		r.ActivationPending = s.Policy.TrackActivation
+		r.ActivationRepair = false // An unfinished repair must not limit the new version's activation.
 	}
 	data, err := json.Marshal(r)
 	if err != nil {

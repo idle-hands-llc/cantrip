@@ -15,8 +15,9 @@ import (
 )
 
 var (
-	setupPolicy    = setup.Policy{Needed: 1, MinimumCompatible: 1}
-	setupLifecycle setup.Lifecycle // Supplied by the platform-specific first-run implementation.
+	setupPolicy        = setup.Policy{Needed: 1, MinimumCompatible: 1}
+	setupLifecycle     setup.Lifecycle // Supplied by the platform-specific first-run implementation.
+	setupSessionEffect func(setup.Store, []string) error
 )
 
 func setupStore() setup.Store {
@@ -28,7 +29,11 @@ func setupStore() setup.Store {
 }
 
 func runSetupCommand(command string, args []string) error {
-	st, err := setupStore().Dispatch(command, args, setupLifecycle, requireRestartIdle)
+	store := setupStore()
+	if command == "setup" && len(args) > 0 && args[0] == "--linux-effect" && setupSessionEffect != nil {
+		return setupSessionEffect(store, args[1:])
+	}
+	st, err := store.Dispatch(command, args, setupLifecycle, requireRestartIdle)
 	if err == nil && st != nil {
 		printJSON(st)
 	}

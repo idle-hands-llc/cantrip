@@ -1,8 +1,12 @@
 # Cantrip portable fragment API v1
 
-<!-- Created by Cantrip. You can edit or remove this copy. `cantrip theme spec` prints the original. -->
+`cantrip theme spec` prints the embedded guide. Run `cantrip theme path` to
+find `themes_dir`: Cantrip manages `cantrip/AGENTS.md`, `cantrip/spec.md` and
+`cantrip/builtin/*.frag` there. Do not edit those copies; they can be replaced
+on refresh. The top-level `README.md` is create-once and belongs to you.
 
-A theme is one top-level `<slug>.frag` file, selected as `custom/<slug>`.
+A custom theme is one top-level `<slug>.frag` file, selected as `custom/<slug>`.
+The examples under `cantrip/` are not discovered as custom themes.
 A slug starts with a lowercase ASCII letter or digit and contains at most 32
 lowercase ASCII letters, digits or hyphens. Implement `vec4 render(Shape s)`
 and return straight RGB and alpha, each in [0,1]. Cantrip applies opacity and
@@ -17,6 +21,9 @@ sandbox shaders at draw time.
 cantrip theme path
 cantrip theme new my-trace                   # or: cantrip theme fork horizon my-trace
 cantrip theme check my-trace
+cantrip theme render custom/my-trace --out frame.png
+# Inspect frame.png: quiet, conversational and loud, from left to right.
+# Optional: follow saves in a running overlay.
 cantrip theme dev my-trace --sim --target monitor
 # Press Ctrl-C to leave development preview before saving:
 cantrip config set glow_style custom/my-trace
@@ -27,7 +34,19 @@ cantrip config set glow_style custom/my-trace
 Pass the real path to a regular `.frag` file; neither the file nor its parent
 directories may be symlinks.
 Checking or preparing a theme verifies compilation/translation, not that the
-renderer drew it. Linux custom themes use Qt 6 `qsb` (`CANTRIP_QSB` can name the
+renderer drew it. `theme render` takes a built-in ID or `custom/<slug>`, not a
+file path. It draws offscreen with synthetic input, without a daemon or a
+microphone, and does not select the theme. Choose a fresh output path and
+inspect the transparent 1440×270 PNG: three 480×270 views at quiet,
+conversational and loud levels, from left to right.
+
+The middle view supplies the gallery still. Built-in thumbnails fill in
+without asking. **Render custom thumbnails** explicitly runs the trusted local
+shader revisions shown in the gallery without selecting them. Editing a file
+requires a new action for its new thumbnail; this does not affect ordinary
+live use of the selected theme.
+
+Linux custom themes use Qt 6 `qsb` (`CANTRIP_QSB` can name the
 executable). On macOS, `glslangValidator` and `spirv-cross` are opt-in for
 custom themes (`brew install glslang spirv-cross`). Built-ins do not need these
 tools at runtime.
@@ -45,8 +64,10 @@ are in Console under subsystem `dev.idlehands.cantrip`, category `themes`.
 
 The daemon and CLI must agree on `themes_dir` and `themes_cache_dir` from
 `cantrip paths --json`. Keep the editable sources and derived cache separate.
-`theme path`, `new` and `fork` can create this guide but do not overwrite an
-existing copy or source. Before downgrading, run
+Normal daemon startup and `theme path`, `new` and `fork` refresh the managed
+kit. The author commands can create the top-level README but never overwrite
+it or any custom source. If a kit path conflicts, move the entry aside and run
+`cantrip theme path` to retry. Before downgrading, run
 `cantrip config set glow_style horizon` and clear any custom `CANTRIP_GLOW_STYLE`
 override from the app or service environment. Keep your source files.
 

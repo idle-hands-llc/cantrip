@@ -60,6 +60,18 @@ func Resolve() (Paths, error) {
 	return p, nil
 }
 
+// ThemeRenderer is the native helper beside the installed CLI or in its lib directory.
+func (p Paths) ThemeRenderer() string {
+	switch {
+	case p.AppBundle != "":
+		return filepath.Join(filepath.Dir(p.CLI), "CantripApp")
+	case p.LibDir != "":
+		return filepath.Join(p.LibDir, "cantrip-theme-render")
+	default:
+		return ""
+	}
+}
+
 // BindingCLI uses the same stable link as the QML clients. Uninstalled CLI
 // invocations (for example, when authoring a configuration) and a link whose
 // binary is gone use their own binary.

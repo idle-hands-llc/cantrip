@@ -113,15 +113,12 @@ func TestMakeSetupAndUninstall(t *testing.T) {
 			if strings.Contains(f.calls(t), put) != (tc.marker == "omarchy") {
 				t.Fatalf("setup and putting the widget on the Omarchy bar disagree:\n%s", f.calls(t))
 			}
-			for _, source := range []string{"overlay/shell.qml", "bin/edge-glow.frag.qsb"} {
-				want, err := os.ReadFile(filepath.Join(f.work, source))
-				if err != nil || len(want) == 0 {
-					t.Fatalf("build asset %s: %v", source, err)
-				}
-				if got, err := os.ReadFile(filepath.Join(overlay, filepath.Base(source))); err != nil || !bytes.Equal(got, want) {
-					t.Fatalf("staged %s differs from the build: %v", source, err)
-				}
+			renderer := filepath.Join(f.home, ".local/lib/cantrip/cantrip-theme-render")
+			assets := map[string]string{
+				"overlay/shell.qml": filepath.Join(overlay, "shell.qml"), "overlay/GlowEffect.qml": filepath.Join(overlay, "GlowEffect.qml"),
+				"bin/edge-glow.frag.qsb": filepath.Join(overlay, "edge-glow.frag.qsb"), "bin/cantrip-theme-render": renderer,
 			}
+			f.assertStagedAssets(t, assets)
 			unitPath := filepath.Join(f.home, ".config/systemd/user/cantrip-asr.service")
 			if tc.marker == "configured" {
 				assertMissing(t, unitPath)
@@ -140,6 +137,14 @@ func TestMakeSetupAndUninstall(t *testing.T) {
 			}
 			stateFile := filepath.Join(f.runtimeDir, "cantrip-state.json")
 			writeFile(t, stateFile, `{"last_text":"private"}`, 0o600)
+			// The source update stages prebuilt renderer assets over the old install.
+			for _, path := range assets {
+				writeFile(t, path, "old asset", 0o644)
+			}
+			if out, err := f.runMake("install-built"); err != nil {
+				t.Fatalf("install-built upgrade: %v\n%s", err, out)
+			}
+			f.assertStagedAssets(t, assets)
 			out, err = f.runMake("uninstall")
 			if err != nil {
 				t.Fatalf("uninstall: %v\n%s", err, out)
@@ -149,7 +154,7 @@ func TestMakeSetupAndUninstall(t *testing.T) {
 					t.Errorf("uninstall privacy guidance omitted %s", token)
 				}
 			}
-			for _, path := range []string{bin, overlay, plugin} {
+			for _, path := range []string{bin, renderer, overlay, plugin} {
 				assertMissing(t, path)
 			}
 			if got, err := os.ReadFile(cfgPath); err != nil || !bytes.Equal(got, cfg) {
@@ -371,7 +376,7 @@ func TestMakeSetupDryRunDoesNotInvokeSetup(t *testing.T) {
 }
 
 func TestMakeInstallBuiltMissingArtifactLeavesInstallAlone(t *testing.T) {
-	for _, missing := range []string{"bin/cantrip", "overlay/shell.qml", "bin/edge-glow.frag.qsb"} {
+	for _, missing := range []string{"bin/cantrip", "overlay/shell.qml", "overlay/GlowEffect.qml", "bin/edge-glow.frag.qsb", "bin/cantrip-theme-render"} {
 		t.Run(missing, func(t *testing.T) {
 			f := setupFixture(t, "omarchy")
 			if out, err := f.runMake("build"); err != nil {
@@ -400,6 +405,19 @@ func TestMakeInstallBuiltMissingArtifactLeavesInstallAlone(t *testing.T) {
 }
 
 type linuxSetupFixture struct{ home, work, tools, runtimeDir, qsb string }
+
+func (f linuxSetupFixture) assertStagedAssets(t *testing.T, assets map[string]string) {
+	t.Helper()
+	for source, installed := range assets {
+		want, err := os.ReadFile(filepath.Join(f.work, source))
+		if err != nil || len(want) == 0 {
+			t.Fatalf("build asset %s: %v", source, err)
+		}
+		if got, err := os.ReadFile(installed); err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("staged %s differs from the build: %v", installed, err)
+		}
+	}
+}
 
 func (f linuxSetupFixture) runMake(args ...string) (string, error) {
 	cmd := exec.Command("make", append([]string{"--no-print-directory"}, args...)...)
@@ -444,7 +462,7 @@ func setupFixture(t *testing.T, marker string) linuxSetupFixture {
 		t.Cleanup(func() { _ = ln.Close() })
 	}
 	repo := filepath.Join("..", "..")
-	for _, path := range []string{"Makefile", "scripts/linux.sh", "scripts/render-unit.sh", "packaging/linux/cantrip.desktop", "systemd/cantrip.service", "systemd/cantrip-asr.service", "systemd/cantrip-overlay.service", "overlay/shell.qml", "LICENSE", "THIRD_PARTY_NOTICES.md", "local-asr/pyproject.toml", "local-asr/uv.lock"} {
+	for _, path := range []string{"Makefile", "scripts/linux.sh", "scripts/render-unit.sh", "packaging/linux/cantrip.desktop", "systemd/cantrip.service", "systemd/cantrip-asr.service", "systemd/cantrip-overlay.service", "overlay/shell.qml", "overlay/GlowEffect.qml", "overlay/cantrip-theme-render.cpp", "LICENSE", "THIRD_PARTY_NOTICES.md", "local-asr/pyproject.toml", "local-asr/uv.lock"} {
 		data, err := os.ReadFile(filepath.Join(repo, path))
 		if err != nil {
 			t.Fatal(err)
@@ -483,7 +501,7 @@ func setupFixture(t *testing.T, marker string) linuxSetupFixture {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"go", "qsb", "systemctl", "systemd-run", "hyprctl", "Hyprland", "journalctl", "quickshell", "pactl", "parec", "paplay", "curl", "wl-copy", "wl-paste", "wtype", "notify-send", "uv", "timeout", "uname"} {
+	for _, name := range []string{"go", "qsb", "g++", "pkg-config", "systemctl", "systemd-run", "hyprctl", "Hyprland", "journalctl", "quickshell", "pactl", "parec", "paplay", "curl", "wl-copy", "wl-paste", "wtype", "notify-send", "uv", "timeout", "uname"} {
 		if marker == "no-"+name || marker == "configured" && (name == "uv" || name == "curl" || name == "journalctl") {
 			continue
 		}

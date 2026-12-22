@@ -3,6 +3,7 @@ package setup
 import (
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 
 	"github.com/idle-hands-llc/cantrip/internal/config"
@@ -26,6 +27,14 @@ func (s Store) Dispatch(command string, args []string, lifecycle Lifecycle, chec
 	paths, err := install.Resolve()
 	if err != nil {
 		return nil, err
+	}
+	if locking, ok := lifecycle.(interface{ Lock() (io.Closer, error) }); ok &&
+		(len(args) == 0 || command == "setup" && slices.Equal(args, []string{"--remove"})) {
+		lock, err := locking.Lock()
+		if err != nil {
+			return nil, err
+		}
+		defer lock.Close()
 	}
 	switch {
 	case command == "setup" && (slices.Equal(args, []string{"--prepare"}) || slices.Equal(args, []string{"--prepare", "--explicit"})):

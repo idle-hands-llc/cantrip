@@ -6,7 +6,7 @@ import Foundation
 struct CantripState: Decodable {
     var pid: Int = 0
     var phase: String = "stopped"
-    var hotkey: String = "CTRL + SPACE"
+    var hotkey: String = ""
     var model: String = "istupakov/parakeet-tdt-0.6b-v3-onnx"
     var local_endpoint: String?
     var local_model: String?
@@ -15,7 +15,7 @@ struct CantripState: Decodable {
     var last_asr_kind: String = ""
     var last_asr_fallback: Bool = false
     var glow_target: String = "window"
-    var glow_style: String = "horizon"
+    var glow_style: String = ""
     var theme_error: String?
     var preview_owner: String?
     var preview_mode: String?
@@ -133,22 +133,34 @@ final class DaemonManager: ObservableObject {
 
     private var lockFD: Int32 = -1
     private var isRunning = false
-    @Published private(set) var themeCatalog: ThemeCatalog?
-    @Published private(set) var themeCatalogError: String?
     @Published private(set) var themeSelectionError: String?
+    @Published private(set) var themeSelectionWarning: String?
     @Published private(set) var themePreviewError: String?
-    private var catalogRequest: UInt64 = 0
+    @Published private(set) var savingFlavor: String?
+    var liveFlavorID: String? {
+        guard startupSucceeded, daemonRunning, hasOwnedState, !state.glow_style.isEmpty else { return nil }
+        return state.glow_style
+    }
+    private(set) lazy var pickerCatalog = ThemePickerCatalog { [weak self] args in
+        guard let self else { return Self.pickerUnavailable }
+        return await self.runPickerCLI(args)
+    }
     private lazy var themePicker = ThemePickerCommands(run: { [weak self] args in
-        guard let self, self.startupSucceeded, let environment = self.cliEnvironment else { return "Cantrip is not running" }
-        let result = await CantripCLI.run(binary: self.cliBinary, environment: environment, args: args)
+        guard let self else { return Self.pickerUnavailable }
+        let result = await self.runPickerCLI(args)
         self.reloadState()
-        return result.error
-    }, configuredID: { [weak self] in self?.state.glow_style ?? "horizon" }, canPreview: { [weak self] in
+        return result
+    }, usesVersionedSelection: { [weak self] in self?.pickerCatalog.catalog?.configuredStyle != nil },
+       liveID: { [weak self] in self?.liveFlavorID }, canPreview: { [weak self] in
         guard let self else { return false }
-        return self.startupSucceeded && self.state.preview_owner != "dev"
-    }, reportSelection: { [weak self] in self?.themeSelectionError = $0 },
+        return self.startupSucceeded && self.daemonRunning && self.state.preview_owner != "dev"
+    }, selectionSaved: { [weak self] in self?.pickerCatalog.selectionSaved($0) },
+       reportSaving: { [weak self] in self?.savingFlavor = $0 },
+       reportSelection: { [weak self] in self?.themeSelectionError = $0 },
+       reportWarning: { [weak self] in self?.themeSelectionWarning = $0 },
        reportPreview: { [weak self] in self?.themePreviewError = $0 })
     private var daemonProc: Process?
+    private var hasOwnedState = false
     private var pollTimer: Timer?
     private let processEnvironment: [String: String]
     private let loginShellEnvironment: @Sendable () -> [String: String]
@@ -164,11 +176,47 @@ final class DaemonManager: ObservableObject {
         let result = await CantripCLI.run(binary: self.cliBinary, environment: environment, args: args, captureOutput: true)
         if let error = result.error { throw SetupCommandError(message: error) }
         return result.output
-    }, engine: localRecognition, microphone: {
-        await AVCaptureDevice.requestAccess(for: .audio)
-    }, accessibility: HostBridge.requestAccessibility, loginItem: MainAppLoginItem(), startManager: { [weak self] in
-        self?.startAll()
-    })
+    }, engine: localRecognition, microphoneStatus: {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: return .authorized
+        case .notDetermined: return .notDetermined
+        case .denied: return .denied
+        default: return .restricted
+        }
+    }, requestMicrophone: {
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .audio)
+        } else {
+            Self.openPrivacySettings("Microphone")
+        }
+    }, accessibilityStatus: HostBridge.hasAccessibility, requestAccessibility: {
+        if !HostBridge.requestAccessibility() { Self.openPrivacySettings("Accessibility") }
+    }, loginItem: MainAppLoginItem(), tapStatus: { [weak self] in
+        self?.setupHotkeyTap() ?? .waiting
+    }, startManager: { [weak self] in self?.startAll() })
+
+    private static func openPrivacySettings(_ pane: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func setupHotkeyTap() -> SetupLaunch.TapStatus {
+        if !startupError.isEmpty { return .inactive("\(startupError) Quit and reopen Cantrip to retry startup.") }
+        guard startupSucceeded, daemonRunning, let child = daemonProc, child.isRunning else { return .waiting }
+        guard hasOwnedState, state.phase != "stopped", !state.hotkey.isEmpty else {
+            return .inactive("Cannot read the running hotkey. Save again to retry binding.")
+        }
+        if state.last_error.hasPrefix("invalid config (") { return .inactive(state.last_error) }
+        guard HostBridge.hasAccessibility() else {
+            return .inactive("Allow Accessibility to enable the global hotkey.")
+        }
+        guard hostBridge.hasEnabledHotkey(state.hotkey, daemonPID: child.processIdentifier) else {
+            return .inactive("The tap for \(state.hotkey) is not enabled. Check Accessibility or save again to retry binding.")
+        }
+        let override = cliEnvironment?["CANTRIP_HOTKEY"] ?? ""
+        return .enabled(state.hotkey, overridden: !override.isEmpty)
+    }
 
     private struct SetupCommandError: LocalizedError {
         let message: String
@@ -259,7 +307,6 @@ final class DaemonManager: ObservableObject {
             hostSockPath: hostSockPath,
             audioSockPath: audioSockPath,
             daemonSockPath: daemonSockPath,
-            initialHotkey: "CTRL + SPACE",
             recognitionEngine: engine
         )
     }
@@ -298,6 +345,7 @@ final class DaemonManager: ObservableObject {
     private func unwindPartialStartup() {
         isRunning = false
         startupSucceeded = false
+        hasOwnedState = false
         healthProbeSeq &+= 1
         lastLocalHealth = nil
         lastRemoteHealth = nil
@@ -342,19 +390,19 @@ final class DaemonManager: ObservableObject {
 
             // Confirm our own spawned child daemon actually owns cantrip.sock (PID match)
             // before enabling UI controls, global hotkey tap, and initial health probe.
-            let owned = await self.waitForChildServing(proc: child, environment: environment)
+            let ownedState = await self.waitForChildServing(proc: child, environment: environment)
             guard self.isRunning else {
                 if child.isRunning {
                     child.terminate()
                 }
                 return
             }
-            guard owned, self.daemonProc === child, self.daemonRunning, child.isRunning else {
+            guard let ownedState, self.daemonProc === child, self.daemonRunning, child.isRunning else {
                 if child.isRunning {
                     child.terminate()
                 }
                 if self.startupError.isEmpty {
-                    self.startupError = owned
+                    self.startupError = ownedState != nil
                         ? "cantrip daemon exited unexpectedly during startup"
                         : "cantrip daemon did not take ownership of \(self.daemonSockPath) (another daemon may already be running)"
                 }
@@ -366,11 +414,13 @@ final class DaemonManager: ObservableObject {
                 return
             }
 
+            // Use the verified child for startup without overwriting any live sync already received.
+            self.state = ownedState
+            self.hostBridge.configureStartupHotkey(ownedState.hotkey)
             self.startupSucceeded = true
             self.hostBridge.enableEventTap(daemonPID: child.processIdentifier)
             self.startStatePolling()
             self.probeHealth()
-            if self.themePicker.panelOpen { self.refreshThemeCatalog() }
         }
     }
 
@@ -454,7 +504,9 @@ final class DaemonManager: ObservableObject {
                 guard let self, self.daemonProc === exitedProc else { return }
                 self.daemonProc = nil
                 self.daemonRunning = false
+                if self.startupSucceeded { self.startupError = "Cantrip's daemon stopped." }
                 self.startupSucceeded = false
+                self.hasOwnedState = false
                 self.state.phase = "stopped"
                 self.hostBridge.disableEventTap()
             }
@@ -472,27 +524,23 @@ final class DaemonManager: ObservableObject {
     }
 
     /// Verifies that the daemon answering on `daemonSockPath` is our own spawned child PID.
-    private func waitForChildServing(proc: Process, environment: [String: String]) async -> Bool {
+    private func waitForChildServing(proc: Process, environment: [String: String]) async -> CantripState? {
         let expectedPID = Int(proc.processIdentifier)
         let bin = cliBinary
         let deadline = Date().addingTimeInterval(3.0)
 
         while Date() < deadline {
-            if !proc.isRunning {
-                return false
-            }
-            let pid: Int? = await withCheckedContinuation { cont in
+            guard proc.isRunning else { return nil }
+            let ownedState: CantripState? = await withCheckedContinuation { cont in
                 DispatchQueue.global(qos: .userInitiated).async {
                     let status = try? StatusJSON.read(cli: URL(fileURLWithPath: bin), environment: environment)
-                    cont.resume(returning: status?.state?.pid)
+                    cont.resume(returning: status?.state)
                 }
             }
-            if pid == expectedPID {
-                return true
-            }
+            if let ownedState, ownedState.pid == expectedPID { return ownedState }
             try? await Task.sleep(nanoseconds: 75_000_000)
         }
-        return false
+        return nil
     }
 
     private func startStatePolling() {
@@ -510,15 +558,24 @@ final class DaemonManager: ObservableObject {
             hostBridge.setDaemonBusy(false)
             return
         }
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: stateFilePath)),
-              let decoded = try? JSONDecoder().decode(CantripState.self, from: data) else {
+        guard let child = daemonProc, child.isRunning,
+              let data = try? Data(contentsOf: URL(fileURLWithPath: stateFilePath)),
+              let decoded = try? JSONDecoder().decode(CantripState.self, from: data),
+              decoded.pid == Int(child.processIdentifier) else {
+            hasOwnedState = false
             return
         }
-        if decoded.hotkey != state.hotkey {
-            _ = try? hostBridge.updateHotkey(decoded.hotkey)
-        }
+        let previousFlavor = liveFlavorID
+        hasOwnedState = true
         state = decoded
+        if let liveFlavorID, liveFlavorID != previousFlavor {
+            pickerCatalog.refresh(afterChange: true)
+        }
         hostBridge.setDaemonBusy(decoded.phase != "idle" && decoded.phase != "stopped")
+        if decoded.phase != "stopped", !decoded.last_error.hasPrefix("invalid config ("),
+           !hostBridge.hasHotkeyBinding(decoded.hotkey) {
+            Task { await hostBridge.reconcileHotkey(decoded.hotkey, daemonPID: child.processIdentifier) }
+        }
     }
 
     func runCLI(_ args: [String], onSuccess: (() -> Void)? = nil) {
@@ -533,46 +590,31 @@ final class DaemonManager: ObservableObject {
     }
 
     func openPanel() {
-        themePicker.open()
         guard startupSucceeded else { return }
+        openPicker(.panel)
         reloadState()
         probeHealth()
-        refreshThemeCatalog()
     }
 
-    func closePanel() {
-        catalogRequest &+= 1
-        themePicker.close(pickerPreviewActive: startupSucceeded && state.phase == "preview" && state.preview_owner != "dev")
+    func openPicker(_ surface: ThemePickerSurface) {
+        themePicker.open(surface)
+        pickerCatalog.open(surface)
     }
 
-    private func refreshThemeCatalog() {
-        guard let environment = cliEnvironment else { return }
-        catalogRequest &+= 1
-        let request = catalogRequest
-        themeCatalogError = nil
-        Task {
-            let result = await CantripCLI.run(binary: cliBinary, environment: environment, args: ["theme", "list", "--json"], captureOutput: true)
-            guard startupSucceeded, themePicker.panelOpen, catalogRequest == request else { return }
-            if result.error == nil, let catalog = try? JSONDecoder().decode(ThemeCatalog.self, from: result.output), !catalog.builtinStyles.isEmpty {
-                themeCatalog = catalog
-                if !result.diagnostic.isEmpty {
-                    themeCatalogError = "Theme catalog: \(result.diagnostic). Run cantrip theme list."
-                }
-            } else {
-                themeCatalog = nil
-                themeCatalogError = "Custom themes unavailable. Run cantrip theme list or restart Cantrip with a matching CLI."
-            }
-        }
+    func closePicker(_ surface: ThemePickerSurface) {
+        themePicker.close(surface)
+        pickerCatalog.close(surface)
     }
 
-    func selectFlavor(_ id: String) {
-        guard startupSucceeded else { return }
-        themePicker.select(id)
-    }
+    func selectFlavor(_ id: String) { themePicker.select(id) }
 
-    func preview(_ action: ThemePickerCommands.PreviewAction) {
-        guard startupSucceeded, state.preview_owner != "dev" else { return }
-        themePicker.preview(action)
+    func preview(_ action: ThemePickerCommands.PreviewAction) { themePicker.preview(action) }
+
+    private static let pickerUnavailable = CantripCLI.Result(output: Data(), error: "Cantrip CLI is not ready. Open Setup and try again.", diagnostic: "")
+
+    private func runPickerCLI(_ args: [String]) async -> CantripCLI.Result {
+        guard let environment = cliEnvironment else { return Self.pickerUnavailable }
+        return await CantripCLI.run(binary: cliBinary, environment: environment, args: args, captureOutput: true)
     }
 
     func cycleASRMode() {

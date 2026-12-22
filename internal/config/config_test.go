@@ -12,6 +12,7 @@ import (
 
 func clearCantripEnv(t *testing.T) {
 	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	for _, k := range []string{
 		"CANTRIP_HOTKEY", "CANTRIP_ENDPOINT", "CANTRIP_MODEL", "CANTRIP_LANGUAGE",
 		"CANTRIP_GLOW_TARGET", "CANTRIP_GLOW_STYLE", "CANTRIP_PASTE_MODE",
@@ -24,6 +25,15 @@ func clearCantripEnv(t *testing.T) {
 }
 
 func TestEnsureLoadAndUpdateKey(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	externalHistory := themeHistoryPath()
+	const existingHistory = `["orbit"]`
+	if err := os.MkdirAll(filepath.Dir(externalHistory), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(externalHistory, []byte(existingHistory), 0600); err != nil {
+		t.Fatal(err)
+	}
 	clearCantripEnv(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
@@ -52,6 +62,12 @@ func TestEnsureLoadAndUpdateKey(t *testing.T) {
 
 	if err := UpdateKey(path, "glow_style", "scope"); err != nil {
 		t.Fatalf("UpdateKey glow_style: %v", err)
+	}
+	if data, err := os.ReadFile(externalHistory); err != nil || string(data) != existingHistory {
+		t.Errorf("isolated save changed external history: %s, %v", data, err)
+	}
+	if got := ThemeHistory(); !reflect.DeepEqual(got, []string{"scope"}) {
+		t.Errorf("isolated history: %v, want [scope]", got)
 	}
 	if err := UpdateKey(path, "sounds", "false"); err != nil {
 		t.Fatalf("UpdateKey sounds: %v", err)
