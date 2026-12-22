@@ -1124,7 +1124,9 @@ func (d *Daemon) ServeForever() error {
 
 	// A rejected second daemon must not change the shortcut in Hyprland or the Mac app.
 	if d.configErr == "" && d.syncBindingFn != nil {
-		if err := d.syncBindingFn(d.cfg.Hotkey); err != nil {
+		err := d.syncBindingFn(d.cfg.Hotkey)
+		// The Mac app also reads the shortcut from the daemon at startup, so a late answer is not a failure.
+		if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
 			d.hotkeyErr = fmt.Sprintf("hotkey binding is not active: %v", err)
 			fmt.Fprintf(os.Stderr, "[cantrip] %s\n", d.hotkeyErr)
 		}
