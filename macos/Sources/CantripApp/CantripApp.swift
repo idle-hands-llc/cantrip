@@ -145,6 +145,8 @@ struct CantripMenuBarIcon: View {
 }
 
 struct PanelView: View {
+    static let width: CGFloat = 368
+
     @ObservedObject var manager: DaemonManager
     @ObservedObject var picker: ThemePickerCatalog
     var surface = ThemePickerSurface.panel
@@ -260,7 +262,7 @@ struct PanelView: View {
             }
         }
         .padding(14)
-        .frame(width: 368)
+        .frame(width: Self.width)
     }
 
     /// Shows the next window before closing the menu, so a theme preview passes to the gallery.

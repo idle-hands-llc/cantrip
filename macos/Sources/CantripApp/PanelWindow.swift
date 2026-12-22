@@ -51,8 +51,9 @@ final class PanelWindow: NSObject, NSWindowDelegate {
                 manager: manager, picker: manager.pickerCatalog, surface: .window,
                 openSetup: openSetup, openGallery: openGallery))
             // Near where the menu would open, so Setup and the gallery do not cover it.
+            // The window has no width until SwiftUI lays it out, so use the panel's own.
             if !hasShown, let screen = NSScreen.main?.visibleFrame {
-                window.setFrameTopLeftPoint(NSPoint(x: screen.maxX - window.frame.width - 20, y: screen.maxY - 20))
+                window.setFrameTopLeftPoint(NSPoint(x: screen.maxX - PanelView.width - 20, y: screen.maxY - 20))
                 hasShown = true
             }
         }

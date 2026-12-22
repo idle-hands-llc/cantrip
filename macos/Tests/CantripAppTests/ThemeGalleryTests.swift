@@ -59,6 +59,8 @@ final class ThemeGalleryTests: XCTestCase {
         try await waitUntil { manager.pickerCatalog.catalog != nil }
         // Short contents get a short window instead of blank space.
         try await waitUntil { (300..<500).contains(window.contentView?.bounds.height ?? 0) }
+        let screen = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        XCTAssertTrue(screen.contains(window.frame), "\(window.frame) is not on screen \(screen)")
         window.appearance = NSAppearance(named: .aqua)
         try await capture("panel-window-light", window: window)
         window.appearance = NSAppearance(named: .darkAqua)
