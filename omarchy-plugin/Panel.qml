@@ -460,8 +460,17 @@ Panel {
     gallery.openAndFocus()
   }
 
+  function endPickerPreview() {
+    root.pickerEpoch++
+    root.previewRevision++
+    root.queuedPreviewStart = false
+    root.cleanupRequested = root.acquiredPreview !== null
+    root.runNextPickerCommand()
+  }
+
   function selectFlavor(id) {
     if (!root.pathsReady || !root.pickerVisible) return
+    if (id === "none") root.endPickerPreview()
     var pending = root.queuedTheme || root.savingTheme
     if (pending && pending.id === id && pending.epoch === root.pickerEpoch
         && pending.previewRevision === root.previewRevision) return
@@ -502,7 +511,7 @@ Panel {
         if (detail) root.themeSaveError = "Saved " + saved.id + ", but reload failed.\n" + detail
         else root.themeSaveNotice = "Saved " + saved.id + ". Start Cantrip to preview it live."
       } else if (detail) root.themeSaveError = "Saved " + saved.id + ", but hotkey binding failed.\n" + detail
-      if (reloaded && root.pickerVisible && saved.previewRevision === root.previewRevision) root.queuedPreviewStart = true
+      if (reloaded && saved.id !== "none" && root.pickerVisible && saved.previewRevision === root.previewRevision) root.queuedPreviewStart = true
     }
     root.runNextPickerCommand()
   }
@@ -950,11 +959,7 @@ Panel {
     if (pickerVisible) root.missingImages = ({})
     else {
       root.catalogPresented = false
-      root.pickerEpoch++
-      root.previewRevision++
-      root.queuedPreviewStart = false
-      root.cleanupRequested = root.acquiredPreview !== null
-      root.runNextPickerCommand()
+      root.endPickerPreview()
     }
   }
 
@@ -979,6 +984,7 @@ Panel {
         root.keyboardAction = "more"
         root.cursorActive = true
         if (panel.loadedContent) panel.loadedContent.forceActiveFocus()
+        root.endPickerPreview() // The panel stays open, so the picker is still visible.
       }
     }
   }

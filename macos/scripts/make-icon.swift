@@ -70,17 +70,20 @@ func draw(pixels: Int) -> CGImage {
     return context.makeImage()!
 }
 
-let output = URL(fileURLWithPath: CommandLine.arguments[1])
-let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("Cantrip-\(UUID().uuidString).iconset")
-try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
-defer { try? FileManager.default.removeItem(at: iconset) }
-for points in [16, 32, 128, 256, 512] {
-    for factor in [1, 2] {
-        let name = "icon_\(points)x\(points)\(factor == 2 ? "@2x" : "").png"
-        let png = NSBitmapImageRep(cgImage: draw(pixels: points * factor)).representation(using: .png, properties: [:])!
-        try png.write(to: iconset.appendingPathComponent(name))
+func writeIcon(to output: String) throws -> Int32 {
+    let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("Cantrip-\(UUID().uuidString).iconset")
+    try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: iconset) }
+    for points in [16, 32, 128, 256, 512] {
+        for factor in [1, 2] {
+            let name = "icon_\(points)x\(points)\(factor == 2 ? "@2x" : "").png"
+            let png = NSBitmapImageRep(cgImage: draw(pixels: points * factor)).representation(using: .png, properties: [:])!
+            try png.write(to: iconset.appendingPathComponent(name))
+        }
     }
+    let tool = try Process.run(URL(fileURLWithPath: "/usr/bin/iconutil"), arguments: ["-c", "icns", "-o", output, iconset.path])
+    tool.waitUntilExit()
+    return tool.terminationStatus
 }
-let tool = try Process.run(URL(fileURLWithPath: "/usr/bin/iconutil"), arguments: ["-c", "icns", "-o", output.path, iconset.path])
-tool.waitUntilExit()
-exit(tool.terminationStatus)
+
+exit(try writeIcon(to: CommandLine.arguments[1]))

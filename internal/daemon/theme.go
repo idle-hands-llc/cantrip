@@ -212,17 +212,18 @@ func (d *Daemon) applyTheme(req *themeRequest, artifact *themes.Artifact, err er
 func (d *Daemon) sendFrameLocked(state string, level float64, bands, wave []float64) {
 	d.overlayActive = state != "idle"
 	d.overlayLevel, d.overlayBands, d.overlayWave = level, bands, wave
-	if d.overlayActive && d.style == config.NoGlow {
-		if !d.glowShown {
-			return
-		}
-		state = "idle" // The glow was turned off while it was on screen.
+	if d.style == config.NoGlow {
+		state = "idle"
 	}
-	d.glowShown = state != "idle"
+	shown := state != "idle"
+	if shown && !d.glowShown {
+		d.overlayGen++
+	}
+	d.glowShown = shown
 	msg := overlay.Message{
 		State: state, Level: level, Monitor: d.target.Monitor, Rect: d.target.Rect,
 		Radius: d.target.Radius, Style: d.style, Instant: state == "idle",
-		Bands: bands, Wave: wave, Session: d.sessionSeq,
+		Bands: bands, Wave: wave, Session: d.overlayGen,
 	}
 	if state == "idle" {
 		msg.Style = "horizon"

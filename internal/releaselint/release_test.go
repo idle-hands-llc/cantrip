@@ -241,6 +241,10 @@ func TestMacBundleAbsoluteLegacyUpdateExcludesStaleSwiftResources(t *testing.T) 
 		put(t, filepath.Join(root, path), get(t, filepath.Join(repo, path)))
 	}
 	put(t, filepath.Join(root, "macos/Sources/CantripApp/EdgeGlow.metal"), "shader fixture\n")
+	if err := os.MkdirAll(filepath.Join(root, "macos/Resources"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(root, "macos/Resources/Cantrip.icns"), "icon fixture\n")
 	put(t, filepath.Join(stale, "luxtts_en_us_lexicon.tsv.zz"), "stale resource\n")
 	put(t, filepath.Join(app, "signing-identity"), "0123456789ABCDEF0123456789ABCDEF01234567\n")
 	stub := filepath.Join(tools, "mac-tools")

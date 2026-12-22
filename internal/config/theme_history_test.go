@@ -72,8 +72,8 @@ func TestChoosingAListedThemeKeepsTheShortListOrder(t *testing.T) {
 					t.Fatalf("choosing %s moved the list: %v, want %v", id, list(), want)
 				}
 			}
-			if choose(NoGlow); !slices.Equal(ShortThemes(want[0], ThemeHistory(), func(id string) bool { return slices.Contains(GlowStyles, id) }), want) {
-				t.Fatalf("turning the glow off moved the list: %v", ThemeHistory())
+			if choose(NoGlow); slices.Contains(ThemeHistory(), NoGlow) || !slices.Equal(list(), want) {
+				t.Fatalf("turning the glow off moved the list: %v, saved %v", list(), ThemeHistory())
 			}
 			choose(want[0])
 			choose("viewfinder") // From the gallery, so it joins at the front.

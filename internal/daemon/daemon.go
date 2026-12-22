@@ -172,7 +172,8 @@ type Daemon struct {
 	themeID          string
 	themeError       string
 	overlayActive    bool
-	glowShown        bool // The overlay was last sent a visible frame.
+	glowShown        bool   // The overlay was last sent a visible frame.
+	overlayGen       uint64 // Advances each time the glow appears. Overlays ignore a generation after its idle frame.
 	overlayLevel     float64
 	overlayBands     []float64
 	overlayWave      []float64

@@ -143,7 +143,7 @@ On Linux, run `make build` (with Qt's `qsb` available), then `make install DESTD
 
 ## Updates and recovery
 
-For packaged installs, update with Homebrew, the release downloads or your Arch package manager as described in the [README](../README.md#upgrade-or-remove). While idle, run `cantrip restart` or reopen the upgraded Mac app. Prefer a forward fix. If a downgrade is necessary, back up config, custom themes and important recordings privately, and reinstall the complete older package or app as a matched set. Don't reset setup to bypass a newer setup record; follow the compatibility notice. If the older release can't use custom IDs, choose `horizon` first and clear any custom `CANTRIP_GLOW_STYLE` override.
+For packaged installs, update with Homebrew, the release downloads or your Arch package manager as described in the [README](../README.md#upgrade-or-remove). While idle, run `cantrip restart` or reopen the upgraded Mac app. Prefer a forward fix. If a downgrade is necessary, back up config, custom themes and important recordings privately, and reinstall the complete older package or app as a matched set. Don't reset setup to bypass a newer setup record; follow the compatibility notice. If the older release can't use custom IDs or `none`, choose `horizon` first and clear a `CANTRIP_GLOW_STYLE` override set to one of them.
 
 ## Source builds
 
@@ -155,7 +155,7 @@ If a **Mac swap was interrupted**, quit any running Cantrip and inspect `macos/b
 
 Prefer a forward fix over downgrading to a version with blind insertion or destructive audio recovery. If you must roll back, use a reviewed revision that respects `[asr]`, with the matching CLI, daemon and native components rebuilt together. Back up config and needed WAVs privately first, keep the local signing identity, and recheck routing before retries. Disable cleanup **before** reverting to versions that benchmark (otherwise they can make background metered calls). Never roll back to a version that ignores `[asr]`: it can send speech to an old top-level endpoint even with local mode configured. Before downgrading to failure-only retention, delete or privately move `.wav.saved` files out of the pool; those versions neither retry nor prune them. Do not use old unguarded paste or retry through old defaults as a recovery method.
 
-Before downgrading to a version that doesn't recognize custom IDs or `none`, run `cantrip config set glow_style horizon` with the current CLI. Clear any custom `CANTRIP_GLOW_STYLE` override in the launch environment (and in shells that run the CLI) before starting the older version; saving Horizon alone doesn't clear an override. Keep the matching CLI, daemon and overlay together. Your theme sources are left untouched.
+Before downgrading to a version that doesn't recognize custom IDs or `none`, run `cantrip config set glow_style horizon` with the current CLI. Clear any `CANTRIP_GLOW_STYLE` override set to one of those values in the launch environment (and in shells that run the CLI) before starting the older version; saving Horizon alone doesn't clear an override. Keep the matching CLI, daemon and overlay together. Your theme sources are left untouched.
 
 ## Uninstall
 

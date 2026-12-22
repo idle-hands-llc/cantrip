@@ -269,3 +269,44 @@ func TestChoosingNoGlowStopsPickerPreview(t *testing.T) {
 		t.Fatalf("the glow stayed on screen: %+v", last)
 	}
 }
+
+func TestGlowReturnsAfterNoneDuringOneRecording(t *testing.T) {
+	ov := &stubOverlay{}
+	d := themeTestDaemon(t, ov)
+	d.configPath = filepath.Join(t.TempDir(), "config.toml")
+	choose := func(style string) {
+		t.Helper()
+		if err := os.WriteFile(d.configPath, []byte("glow_style = '"+style+"'\n"+testASRDisabledTOML), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if res := d.HandleCommand("reload"); !res.OK || res.Phase != "listening" {
+			t.Fatalf("choosing %s interrupted dictation: %+v", style, res)
+		}
+	}
+	r, w := io.Pipe()
+	defer w.Close()
+	d.startCaptureFn = func(int) (audio.CaptureStream, error) { return pipeCaptureStream{r}, nil }
+	d.Start()
+	choose(config.NoGlow)
+	choose("orbit")
+	ov.mu.Lock()
+	events := slices.Clone(ov.events)
+	ov.mu.Unlock()
+	d.Cancel()
+	// Overlays drop a frame whose generation is older than, or already ended by, one they have seen.
+	var generation uint64
+	var ended bool
+	shown := ""
+	for _, m := range events {
+		if m.Session < generation || (m.Session == generation && ended && m.State != "idle") {
+			continue
+		}
+		generation, ended = m.Session, m.State == "idle"
+		if shown = m.Style; ended {
+			shown = ""
+		}
+	}
+	if shown != "orbit" {
+		t.Fatalf("the overlay shows %q after choosing orbit: %+v", shown, events)
+	}
+}

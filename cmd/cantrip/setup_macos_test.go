@@ -369,7 +369,7 @@ func newMacSetupFixture(t *testing.T) macSetupFixture {
 	}
 	f := macSetupFixture{home: filepath.Join(root, "home"), work: filepath.Join(root, "persistent checkout"), tools: filepath.Join(root, "tools")}
 	repo := filepath.Join("..", "..")
-	for _, path := range []string{"Makefile", "LICENSE", "THIRD_PARTY_NOTICES.md", "scripts/linux.sh", "scripts/update.sh", "macos/scripts/setup.sh", "macos/scripts/bundle.sh", "macos/scripts/make-signing-cert.sh"} {
+	for _, path := range []string{"Makefile", "LICENSE", "THIRD_PARTY_NOTICES.md", "scripts/linux.sh", "scripts/update.sh", "macos/scripts/setup.sh", "macos/scripts/bundle.sh", "macos/scripts/make-signing-cert.sh", "macos/Resources/Cantrip.icns"} {
 		data, err := os.ReadFile(filepath.Join(repo, path))
 		if err != nil {
 			t.Fatal(err)

@@ -55,12 +55,12 @@ final class HostRecognitionTests: XCTestCase {
 
     @MainActor
     func testHotkeySymbolsMatchMacMenusAndParseBack() {
-        for (spec, symbols) in [("COMMAND + SHIFT + SPACE", "⇧⌘Space"), ("ctrl+alt+f9", "⌃⌥F9"), ("CTRL + OPTION + D", "⌃⌥D"), ("CMD + RETURN", "⌘↩")] {
+        for (spec, symbols) in [("COMMAND + SHIFT + SPACE", "⇧⌘Space"), ("ctrl+alt+f9", "⌃⌥F9"), ("CTRL + OPTION + D", "⌃⌥D"), ("CMD + RETURN", "⌘↩"), ("CTRL + ESC", "⌃⎋"), ("CMD + TAB", "⌘⇥")] {
             XCTAssertEqual(HostBridge.hotkeySymbols(spec), symbols)
+            XCTAssertTrue(HostBridge.sameHotkey(symbols, spec), symbols)
         }
-        XCTAssertTrue(HostBridge.sameHotkey("⌃⌥D", "CTRL + OPTION + D"))
         XCTAssertTrue(HostBridge.sameHotkey("⇧ ⌘ Space", "COMMAND + SHIFT + SPACE"))
-        XCTAssertEqual(HostBridge.hotkeySymbols("CTRL + NOPE"), "CTRL + NOPE")
+        for typo in ["CTRL + NOPE", "CTRL + + D"] { XCTAssertEqual(HostBridge.hotkeySymbols(typo), typo) }
     }
 
     @MainActor

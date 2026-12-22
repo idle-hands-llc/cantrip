@@ -57,7 +57,7 @@ type themeCatalogRow struct {
 	SourcePath     string                 `json:"source_path,omitempty"`
 	Status         string                 `json:"status"` // Legacy status, not a current-revision verdict.
 	Error          string                 `json:"error,omitempty"`
-	Thumbnail      themes.ThumbnailResult `json:"thumbnail"`
+	Thumbnail      themes.ThumbnailResult `json:"thumbnail,omitzero"` // Absent for the off choice.
 	RunningSession *themeRunningSession   `json:"running_session,omitempty"`
 }
 
@@ -185,7 +185,6 @@ func listThemes(store themes.Store, asJSON bool) error {
 		catalog.BuiltinStyles = append(catalog.BuiltinStyles, themeCatalogRow{ID: id, Name: displayThemeName(id), Status: "builtin", Thumbnail: cache.Status(cache.BuiltinThumbnail(id))})
 		available[id] = true
 	}
-	// The off choice has no thumbnail.
 	catalog.BuiltinStyles = append(catalog.BuiltinStyles, themeCatalogRow{ID: config.NoGlow, Name: displayThemeName(config.NoGlow), Status: "builtin"})
 	for _, entry := range rows {
 		slug, _ := themes.CustomSlug(entry.ID)

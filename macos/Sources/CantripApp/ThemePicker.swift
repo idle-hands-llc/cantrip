@@ -268,6 +268,10 @@ final class ThemePickerCommands {
         previewIntent &+= 1
         selectionPreviewIntent = previewIntent
         pendingStart = nil
+        if id == ThemeCatalog.noGlow {
+            closeStopQueued = true
+            runPreviewCommands()
+        }
         guard !coalesced else { return }
         pendingSelection = Selection(id: id, versioned: usesVersionedSelection())
         reportSelection(nil)
@@ -366,6 +370,7 @@ final class ThemePickerCommands {
                 reportSelection("Saved \(savedID), but the daemon is using \(live). Check CANTRIP_GLOW_STYLE or restart Cantrip.")
                 return
             }
+            guard savedID != ThemeCatalog.noGlow else { return }
         }
         let result = await run(["preview", "start"])
         // A superseded refresh may return no session while our old capture is still active.

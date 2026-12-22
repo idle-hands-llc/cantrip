@@ -25,7 +25,7 @@ def run(*args, **kwargs):
 
 def catalog():
     data = json.loads(run('theme', 'list', '--json'))
-    return {row['id']: row['thumbnail'] for row in data['builtin_styles'] + data['custom_styles']}
+    return {row['id']: row['thumbnail'] for row in data['builtin_styles'] + data['custom_styles'] if 'thumbnail' in row}
 
 
 def draw(ref, *args, **kwargs):

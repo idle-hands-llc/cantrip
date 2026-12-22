@@ -192,8 +192,8 @@ elif args == ['theme', 'list', '--json']:
         ids = []
     current = '' if current_mode == 'broken-config' else configured()
     missing = current if current.startswith('custom/') and current not in ids else ''
-    short = list(dict.fromkeys(([current] if current and not missing else []) + ['prism', 'horizon']))
-    reply = dict(builtin_styles=[row('horizon', 'Horizon'), row('prism', 'Prism')],
+    short = list(dict.fromkeys(([current] if current and not missing else []) + ['prism', 'horizon', 'none']))
+    reply = dict(builtin_styles=[row('horizon', 'Horizon'), row('prism', 'Prism'), dict(id='none', name='None')],
                  custom_styles=[row(id, 'Horizon' if id == 'custom/fork' else same_name) for id in ids])
     if current_mode != 'legacy':
         reply.update(short_list=short, configured_style=current, missing_configured_style=missing,
