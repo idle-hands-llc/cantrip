@@ -200,7 +200,7 @@ func listThemes(store themes.Store, asJSON bool) error {
 		catalog.CustomStyles = append(catalog.CustomStyles, row)
 		available[entry.ID] = true
 	}
-	catalog.ShortList = shortThemeList(cfg.GlowStyle, config.ThemeHistory(), config.GlowStyles, available)
+	catalog.ShortList = config.ShortThemes(cfg.GlowStyle, config.ThemeHistory(), func(id string) bool { return available[id] })
 	if _, custom := themes.CustomSlug(cfg.GlowStyle); custom && !available[cfg.GlowStyle] {
 		catalog.MissingConfiguredStyle = cfg.GlowStyle
 	}
@@ -223,22 +223,6 @@ func listThemes(store themes.Store, asJSON bool) error {
 		}
 	}
 	return nil
-}
-
-func shortThemeList(current string, history, builtins []string, available map[string]bool) []string {
-	const limit = 7
-	ordered := make([]string, 0, limit)
-	for _, group := range [][]string{{current}, history, builtins} {
-		for _, id := range group {
-			if available[id] && !slices.Contains(ordered, id) {
-				ordered = append(ordered, id)
-				if len(ordered) == limit {
-					return ordered
-				}
-			}
-		}
-	}
-	return ordered
 }
 
 func displayThemeName(slug string) string {

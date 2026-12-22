@@ -45,8 +45,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
                 hasShown = true
             }
         }
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        window.bringToFront()
     }
 
     func windowDidBecomeKey(_ notification: Notification) {

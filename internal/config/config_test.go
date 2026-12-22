@@ -60,14 +60,14 @@ func TestEnsureLoadAndUpdateKey(t *testing.T) {
 		t.Fatalf("cleanup must default to disabled at the public OpenRouter endpoint: %+v", cfg.PostProcess)
 	}
 
-	if err := UpdateKey(path, "glow_style", "scope"); err != nil {
+	if err := UpdateKey(path, "glow_style", "tesla"); err != nil {
 		t.Fatalf("UpdateKey glow_style: %v", err)
 	}
 	if data, err := os.ReadFile(externalHistory); err != nil || string(data) != existingHistory {
 		t.Errorf("isolated save changed external history: %s, %v", data, err)
 	}
-	if got := ThemeHistory(); !reflect.DeepEqual(got, []string{"scope"}) {
-		t.Errorf("isolated history: %v, want [scope]", got)
+	if got := ThemeHistory(); !reflect.DeepEqual(got, []string{"tesla"}) {
+		t.Errorf("isolated history: %v, want [tesla]", got)
 	}
 	if err := UpdateKey(path, "sounds", "false"); err != nil {
 		t.Fatalf("UpdateKey sounds: %v", err)
@@ -83,7 +83,7 @@ func TestEnsureLoadAndUpdateKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
-	if cfg2.GlowStyle != "scope" || cfg2.Sounds || !cfg2.PostProcess.Enabled || cfg2.PostProcess.Model != "gpt-4o-mini" {
+	if cfg2.GlowStyle != "tesla" || cfg2.Sounds || !cfg2.PostProcess.Enabled || cfg2.PostProcess.Model != "gpt-4o-mini" {
 		t.Fatalf("updates not persisted: %+v", cfg2)
 	}
 

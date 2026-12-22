@@ -29,12 +29,11 @@ final class ThemeGalleryWindow: NSObject, NSWindowDelegate {
     func show() {
         if !window.isVisible {
             previousKeyWindow = NSApp.keyWindow
-            // Register before activation dismisses the menu extra, so preview ownership survives the transfer.
+            // Register before the menu closes, so preview ownership survives the transfer.
             manager.openPicker(.gallery)
             if !hasShown { window.center(); hasShown = true }
         }
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        window.bringToFront()
     }
 
     func windowDidBecomeKey(_ notification: Notification) { manager.pickerCatalog.refresh() }
@@ -160,12 +159,12 @@ struct ThemeShortPicker: View {
             HStack {
                 Text("GLOW FLAVOR").font(.system(.caption, design: .monospaced)).accessibilityAddTraits(.isHeader)
                 Spacer()
+                ThemePreviewButton(manager: manager)
                 Button("More…", action: openGallery)
                     .accessibilityLabel("More glow flavors")
                     .keyboardShortcut(.defaultAction)
             }
             ThemePickerStatus(manager: manager, picker: picker)
-            ThemePickerFeedback(manager: manager, inGallery: false)
             if let catalog = picker.catalog ?? (picker.error == nil ? nil : .fallback) {
                 let rows = catalog.shortRows(legacyCurrent: manager.liveFlavorID)
                 if rows.isEmpty { Text("No flavors listed. Open More to refresh the catalog.").font(.caption) }
@@ -179,6 +178,8 @@ struct ThemeShortPicker: View {
                     Text("Open More for full thumbnail diagnostics and retry.").font(.caption)
                 }
             }
+            // Below the tiles, so a save does not move them.
+            ThemePickerFeedback(manager: manager, inGallery: false)
         }
     }
 }
@@ -189,7 +190,7 @@ private struct ThemePickerStatus: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            if picker.isLoading { Text("Loading theme catalog…") }
+            if picker.isLoading, picker.catalog == nil { Text("Loading theme catalog…") }
             if let error = picker.error { Text("Theme catalog unavailable. Refresh to try again. \(error)") }
             if let catalog = picker.catalog {
                 if let missing = catalog.missingFlavor(legacyCurrent: manager.liveFlavorID) {

@@ -22,6 +22,9 @@ final class ThemeGalleryTests: XCTestCase {
         panel.makeKeyAndOrderFront(nil)
         try await waitUntil { manager.pickerCatalog.catalog != nil }
         try await capture("menu-light-same-name-custom", window: panel)
+        panel.appearance = NSAppearance(named: .darkAqua)
+        try await capture("menu-dark", window: panel)
+        panel.appearance = NSAppearance(named: .aqua)
         try sendKey("\r", code: 36, window: panel)
         try await waitUntil { self.visibleGallery != nil }
         let window = try XCTUnwrap(visibleGallery)
@@ -38,6 +41,32 @@ final class ThemeGalleryTests: XCTestCase {
         gallery.show()
         XCTAssertIdentical(visibleGallery, window)
         window.close()
+    }
+
+    @MainActor
+    func testPanelWindowHandsOffToGalleryWithoutDroppingTheCatalog() async throws {
+        _ = NSApplication.shared
+        let root = try fixtureRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = try await fixtureManager(root: root)
+        defer { manager.setup.dismiss(); manager.stopAllSync() }
+        try writeCatalog(root: root, mode: "normal")
+        let gallery = ThemeGalleryWindow(manager: manager)
+        let controller = PanelWindow(manager: manager, openSetup: {}, openGallery: { gallery.show() })
+        defer { withExtendedLifetime((gallery, controller)) {} }
+        controller.show()
+        let window = try XCTUnwrap(NSApp.windows.first { $0.title == "Cantrip" && $0.isVisible })
+        try await waitUntil { manager.pickerCatalog.catalog != nil }
+        try await waitUntil { (window.contentView?.bounds.height ?? 0) > 300 }
+        window.appearance = NSAppearance(named: .aqua)
+        try await capture("panel-window-light", window: window)
+        window.appearance = NSAppearance(named: .darkAqua)
+        try await capture("panel-window-dark", window: window)
+        try sendKey("\r", code: 36, window: window)
+        try await waitUntil { self.visibleGallery != nil && !window.isVisible }
+        XCTAssertNotNil(manager.pickerCatalog.catalog)
+        visibleGallery?.close()
+        XCTAssertNil(manager.pickerCatalog.catalog)
     }
 
     @MainActor

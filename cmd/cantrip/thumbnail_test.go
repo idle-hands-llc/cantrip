@@ -146,22 +146,22 @@ while [ ! -e "$HOME/release" ]; do /bin/sleep 0.02; done
 		t.Fatalf("warm catalog: %+v", got)
 	}
 	var selection themeSelectionResult
-	run(&selection, "config", "set", "glow_style", "orbit", "--json")
+	run(&selection, "config", "set", "glow_style", "tesla", "--json")
 	if !selection.Saved || selection.Reloaded || selection.ThumbnailRequest != nil {
 		t.Fatalf("offline save: %+v", selection)
 	}
 	writeFile(t, cfg, `glow_style = "custom/trace"`, 0600)
 	cat = themeCatalog{}
 	run(&cat, "theme", "list", "--json")
-	if !slices.Equal(cat.ShortList[:2], []string{"custom/trace", "orbit"}) || cat.ConfiguredStyle != "custom/trace" {
-		t.Fatalf("manual config choice plus MRU: %+v", cat)
+	if !slices.Equal(cat.ShortList[:2], []string{"custom/trace", "tesla"}) || cat.ConfiguredStyle != "custom/trace" {
+		t.Fatalf("manual config choice plus history: %+v", cat)
 	}
 	if err := os.Remove(source); err != nil {
 		t.Fatal(err)
 	}
 	cat = themeCatalog{}
 	run(&cat, "theme", "list", "--json")
-	if cat.MissingConfiguredStyle != "custom/trace" || cat.ShortList[0] != "orbit" || slices.Contains(cat.ShortList, "custom/trace") {
+	if cat.MissingConfiguredStyle != "custom/trace" || cat.ShortList[0] != "tesla" || slices.Contains(cat.ShortList, "custom/trace") {
 		t.Fatalf("deleted configured source: %+v", cat)
 	}
 
@@ -265,13 +265,5 @@ printf compiled > "$8"
 	}
 	if data, err := os.ReadFile(source); err != nil || string(data) != editable {
 		t.Fatalf("compiler prune changed editable source: %v", err)
-	}
-}
-
-func TestShortThemeListDeduplicatesAndAllowsFewerThanSeven(t *testing.T) {
-	available := map[string]bool{"orbit": true, "opal": true, "horizon": true}
-	got := shortThemeList("orbit", []string{"orbit", "custom/deleted", "opal", "opal"}, []string{"horizon", "orbit", "opal"}, available)
-	if !slices.Equal(got, []string{"orbit", "opal", "horizon"}) {
-		t.Fatalf("short list: %v", got)
 	}
 }

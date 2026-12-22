@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-func TestConcurrentGlowStyleSavesKeepCurrentFirstInHistory(t *testing.T) {
+func TestConcurrentGlowStyleSavesKeepEveryAddition(t *testing.T) {
 	clearCantripEnv(t)
 	path := filepath.Join(t.TempDir(), "config.toml")
-	ids := []string{"orbit", "prism", "opal", "scope", "sparks", "horizon", "tesla"}
+	ids := []string{"custom/a", "custom/b", "custom/c", "custom/d", "custom/e"}
 	var writes sync.WaitGroup
 	for _, id := range ids {
 		writes.Go(func() {
@@ -21,30 +21,51 @@ func TestConcurrentGlowStyleSavesKeepCurrentFirstInHistory(t *testing.T) {
 		})
 	}
 	writes.Wait()
-	cfg, err := Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
 	got := ThemeHistory()
-	if len(got) != len(ids) || got[0] != cfg.GlowStyle {
-		t.Fatalf("MRU %v disagrees with persisted choice %q", got, cfg.GlowStyle)
-	}
 	slices.Sort(got)
-	slices.Sort(ids)
 	if !slices.Equal(got, ids) {
-		t.Fatalf("MRU lost saves: %v, want %v", got, ids)
+		t.Fatalf("history lost saves: %v, want %v", got, ids)
+	}
+}
+
+func TestChoosingAListedThemeKeepsTheShortListOrder(t *testing.T) {
+	clearCantripEnv(t)
+	path := filepath.Join(t.TempDir(), "config.toml")
+	choose := func(id string) []string {
+		t.Helper()
+		if err := UpdateKey(path, "glow_style", id); err != nil {
+			t.Fatal(err)
+		}
+		return ShortThemes(id, ThemeHistory(), validGlowStyle)
+	}
+	want := []string{"tesla", "horizon", "orbit", "prism", "opal", "notch", "scope"}
+	if got := choose("tesla"); !slices.Equal(got, want) { // Not listed yet, so it joins at the front.
+		t.Fatalf("after a gallery choice: %v, want %v", got, want)
+	}
+	for _, id := range want {
+		if got := choose(id); !slices.Equal(got, want) {
+			t.Fatalf("choosing %s moved the list: %v, want %v", id, got, want)
+		}
+	}
+}
+
+func TestShortThemesSkipsUnavailableAndIncludesCurrent(t *testing.T) {
+	available := func(id string) bool { return id != "custom/deleted" && id != "horizon" }
+	got := ShortThemes("console", []string{"opal", "custom/deleted", "opal"}, available)
+	if want := []string{"console", "opal", "orbit", "prism", "notch", "scope", "lissajous"}; !slices.Equal(got, want) {
+		t.Fatalf("short list: %v, want %v", got, want)
 	}
 }
 
 func TestThemeHistoryFollowsSuccessfulPersistence(t *testing.T) {
 	clearCantripEnv(t)
 	path := filepath.Join(t.TempDir(), "config.toml")
-	for _, id := range []string{"orbit", "custom/trace", "prism", "orbit"} {
+	for _, id := range []string{"tesla", "custom/trace"} {
 		if err := UpdateKey(path, "glow_style", id); err != nil {
 			t.Fatal(err)
 		}
 	}
-	want := []string{"orbit", "prism", "custom/trace"}
+	want := []string{"custom/trace", "tesla"}
 	if got := ThemeHistory(); !slices.Equal(got, want) {
 		t.Fatalf("persisted history: %v, want %v", got, want)
 	}
@@ -60,10 +81,10 @@ func TestThemeHistoryFollowsSuccessfulPersistence(t *testing.T) {
 	if got := ThemeHistory(); len(got) != 0 {
 		t.Fatalf("invalid history was used: %v", got)
 	}
-	if err := UpdateKey(path, "glow_style", "opal"); err != nil {
+	if err := UpdateKey(path, "glow_style", "console"); err != nil {
 		t.Fatalf("corrupt history broke selection: %v", err)
 	}
-	if got := ThemeHistory(); !slices.Equal(got, []string{"opal"}) {
+	if got := ThemeHistory(); !slices.Equal(got, []string{"console"}) {
 		t.Fatalf("history failed to recover: %v", got)
 	}
 	if err := os.Remove(themeHistoryPath()); err != nil {

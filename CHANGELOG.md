@@ -6,6 +6,7 @@
 
 - First public release for Apple Silicon macOS 14+ through the Homebrew cask or the signed release zip, and for x86-64 Arch-based Hyprland 0.56.2+ with Lua through the prebuilt release package or the release's `PKGBUILD` until it is on the AUR.
 - Reopen the setup checklist to check or repair an installation without resetting it. Mac checks permissions, the saved shortcut, model readiness and the login item. Linux checks the model, user units, Hyprland binding and optional Omarchy integration, with targeted repairs and explicit consent for desktop changes.
+- On Mac, open Cantrip again from Applications or Spotlight to get its menu in a window when the menu bar has no room for the icon. Setup and the gallery open in front of other apps.
 - Install and upgrade through your package manager. `cantrip restart` restarts while idle; `cantrip setup --remove` undoes user setup before package removal and preserves recordings and configuration.
 - Saved edits to `config.toml` apply within a few seconds, without a restart. An edit that doesn't load keeps the running settings and reports the error.
 
@@ -17,6 +18,6 @@
 
 ### Glow
 
-- Seventeen voice-reactive styles, with Horizon as the default. The Mac menu and Omarchy panel show current and recent choices with stills; **More…** opens the full Built-in and Custom gallery. Browsing does not execute custom shaders for thumbnails without consent.
+- Seventeen voice-reactive styles, with Horizon as the default. The Mac menu and Omarchy panel show a short list with stills that stays in order while you choose; **More…** opens the full Built-in and Custom gallery. Browsing does not execute custom shaders for thumbnails without consent.
 - Use the managed examples under `cantrip theme path` to create, fork, check and preview a local GLSL theme. `cantrip theme render` draws an offscreen PNG at three voice levels without a running daemon.
 - While you dictate, the glow follows the focused window when it moves or when focus changes, so it shows where the text will go.

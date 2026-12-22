@@ -589,9 +589,9 @@ final class DaemonManager: ObservableObject {
         }
     }
 
-    func openPanel() {
+    func openPanel(_ surface: ThemePickerSurface = .panel) {
         guard startupSucceeded else { return }
-        openPicker(.panel)
+        openPicker(surface)
         reloadState()
         probeHealth()
     }

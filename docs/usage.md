@@ -6,7 +6,7 @@ For the first run, start with the [quick start](../README.md).
 
 Horizon (`horizon`) is the default. The 17 style IDs are `horizon`, `orbit`, `prism`, `opal`, `notch`, `scope`, `lissajous`, `orb`, `spectra`, `sparks`, `northern` (Northern Lights), `tide`, `halftone`, `tesla`, `tally`, `viewfinder`, and `console`.
 
-The Omarchy panel and Mac menu show up to seven flavors: the current choice if available, recent saved choices, then built-ins. **More…** on Mac or **More glow themes…** on Omarchy opens a separate, scrollable gallery with **Built-in** and **Custom** sections. You can dismiss the menu or panel and keep the gallery open.
+The Omarchy panel and Mac menu show up to seven flavors: saved choices that were not already listed, newest first, then built-ins. Choosing a listed flavor does not reorder them. The current choice is always listed if it is available. **More…** on Mac or **More glow themes…** on Omarchy opens a separate, scrollable gallery with **Built-in** and **Custom** sections. You can dismiss the menu or panel and keep the gallery open.
 
 Choosing a flavor saves it and can start live preview, which uses the microphone but does not transcribe or save the preview. Closing the last picker stops only a live preview it started, not an independent CLI or development preview. On plain Hyprland the CLI is enough:
 
@@ -130,7 +130,7 @@ If the built-in hotkey is disabled (`hotkey = "none"`) or unavailable, bind `can
 
 ## Mac setup and troubleshooting
 
-Choose **Setup** from the menu or run `cantrip setup` to open the same checklist used on first run. It rechecks the five rows while open without asking for permissions just to inspect them.
+Choose **Setup…** from the gear in the Mac menu, or run `cantrip setup` to open the same checklist used on first run. It rechecks the five rows while open without asking for permissions just to inspect them.
 
 - **Microphone or Accessibility:** Use the action on that row to request access or open System Settings. If you switch from a locally signed build to the cask, you may have to grant both permissions again.
 - **Hotkey:** Confirm the binding with **Save Hotkey**. **Saved, waiting for Cantrip to start** means the shortcut isn't verified yet. An enabled event tap is not proof of keystroke delivery; try the shortcut in a scratch editor.

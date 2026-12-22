@@ -23,7 +23,7 @@ shasum -a 256 -c Cantrip-<version>-arm64.zip.sha256 &&
   ditto -x -k Cantrip-<version>-arm64.zip /Applications
 ```
 
-Open **Cantrip** from Applications. The checklist shows Microphone, Accessibility, Hotkey, Model and Login Item together. Save the shortcut even if you keep the default, and use the action next to any unfinished step. To check or repair setup later, choose **Setup** in the menu bar or run `cantrip setup`. Homebrew puts `cantrip` on your PATH; without Homebrew, add `/Applications/Cantrip.app/Contents/MacOS` to your PATH to run `cantrip` in a terminal.
+Open **Cantrip** from Applications. The checklist shows Microphone, Accessibility, Hotkey, Model and Login Item together. Save the shortcut even if you keep the default, and use the action next to any unfinished step. To check or repair setup later, open the gear menu in Cantrip's menu bar panel and choose **Setup…**, or run `cantrip setup`. If the menu bar has no room for the icon, open Cantrip again from Applications or Spotlight to get the same panel in a window. Homebrew puts `cantrip` on your PATH; without Homebrew, add `/Applications/Cantrip.app/Contents/MacOS` to your PATH to run `cantrip` in a terminal.
 
 ### Linux
 
@@ -62,7 +62,7 @@ If insertion is unclear, check the field before pasting again. `cantrip copy` co
 
 ## Choose a glow flavor
 
-The Mac menu and Omarchy panel show up to seven flavors: your current choice, recent choices, then built-ins. Choose **More…** on Mac or **More glow themes…** on Omarchy for the full gallery. Built-in stills fill in automatically; render custom thumbnails only for shaders you trust. See [glow flavors and theme authoring](docs/usage.md#visualizations) for preview controls and how to render an offscreen PNG.
+The Mac menu and Omarchy panel show up to seven flavors: ones you saved from the gallery, then built-ins. Choosing one does not reorder the list. Choose **More…** on Mac or **More glow themes…** on Omarchy for the full gallery. Built-in stills fill in automatically; render custom thumbnails only for shaders you trust. See [glow flavors and theme authoring](docs/usage.md#visualizations) for preview controls and how to render an offscreen PNG.
 
 ## Upgrade or remove
 

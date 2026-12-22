@@ -135,7 +135,7 @@ struct ThemeCatalog: Decodable {
        missingConfiguredStyle: nil, configurationError: nil, discoveryError: nil)
 }
 
-enum ThemePickerSurface: Hashable { case panel, gallery }
+enum ThemePickerSurface: Hashable { case panel, window, gallery }
 
 enum CantripCLI {
     struct Result {
