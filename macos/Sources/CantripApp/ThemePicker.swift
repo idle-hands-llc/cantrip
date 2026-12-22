@@ -249,7 +249,8 @@ final class ThemePickerCommands {
     func open(_ surface: ThemePickerSurface) { surfaces.insert(surface) }
 
     func close(_ surface: ThemePickerSurface) {
-        guard surfaces.remove(surface) != nil, surfaces.isEmpty else { return }
+        // Closing the gallery ends its preview even if the panel window stays open behind it.
+        guard surfaces.remove(surface) != nil, surfaces.isEmpty || surface == .gallery else { return }
         previewIntent &+= 1
         selectionPreviewIntent = nil
         pendingStart = nil

@@ -8,7 +8,7 @@ Horizon (`horizon`) is the default. The 17 style IDs are `horizon`, `orbit`, `pr
 
 The Omarchy panel and Mac menu show up to seven flavors: your saved choices, then built-ins. A choice that is not listed yet, such as one from the gallery, joins at the front. Choosing a listed flavor does not reorder them. The current choice is always listed if it is available. **More…** on Mac or **More glow themes…** on Omarchy opens a separate, scrollable gallery with **Built-in** and **Custom** sections. You can dismiss the menu or panel and keep the gallery open.
 
-Choosing a flavor saves it and can start live preview, which uses the microphone but does not transcribe or save the preview. Closing the last picker stops only a live preview it started, not an independent CLI or development preview. On plain Hyprland the CLI is enough:
+Choosing a flavor saves it and can start live preview, which uses the microphone but does not transcribe or save the preview. Closing the gallery, or the last open picker, stops only a live preview started from a picker, not an independent CLI or development preview. On plain Hyprland the CLI is enough:
 
 ```bash
 cantrip config set glow_style northern
