@@ -40,7 +40,12 @@ func TestSavedConfigEditsApplyWithoutReloadCommand(t *testing.T) {
 	d.configPath = filepath.Join(t.TempDir(), "config.toml")
 	save := func(body string) {
 		t.Helper()
-		if err := os.WriteFile(d.configPath, []byte(body+testASRDisabledTOML), 0600); err != nil {
+		// This watcher polls far faster than the real one, so it must never see a half-written file.
+		next := d.configPath + ".next"
+		if err := os.WriteFile(next, []byte(body+testASRDisabledTOML), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(next, d.configPath); err != nil {
 			t.Fatal(err)
 		}
 	}

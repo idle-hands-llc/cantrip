@@ -30,14 +30,16 @@ func TestConcurrentGlowStyleSavesKeepEveryAddition(t *testing.T) {
 }
 
 func TestChoosingAListedThemeKeepsTheShortListOrder(t *testing.T) {
-	for _, test := range []struct{ name, config, history string }{
-		{"new user", "", ""},
-		{"theme set by hand", "glow_style = 'tesla'\n", ""},
-		{"saved theme was deleted", "", `["custom/deleted","console"]`},
+	for _, test := range []struct{ name, config, history, override string }{
+		{"new user", "", "", ""},
+		{"theme set by hand", "glow_style = 'tesla'\n", "", ""},
+		{"environment override", "glow_style = 'tesla'\n", "", "console"},
+		{"saved theme was deleted", "", `["custom/deleted","console"]`, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			clearCantripEnv(t)
 			t.Setenv("CANTRIP_THEMES_DIR", t.TempDir())
+			t.Setenv("CANTRIP_GLOW_STYLE", test.override)
 			path := filepath.Join(t.TempDir(), "config.toml")
 			if err := os.WriteFile(path, []byte(test.config), 0o600); err != nil {
 				t.Fatal(err)

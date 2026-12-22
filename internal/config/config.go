@@ -705,6 +705,7 @@ func UpdateKey(path, key, value string) error {
 	if section == "" && field == "glow_style" {
 		previous := Default()
 		_, _ = toml.Decode(string(raw), &previous)
+		applyEnv(&previous) // The list shows the effective style.
 		rememberTheme(targetPath, previous.GlowStyle, value)
 	}
 	return nil
