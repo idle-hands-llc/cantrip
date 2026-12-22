@@ -69,8 +69,19 @@ func (d *Daemon) applyConfigEdit(bound string) string {
 	if hotkey == bound || d.syncBindingFn == nil {
 		return bound
 	}
+	var bindingErr string
 	if err := d.syncBindingFn(hotkey); err != nil {
-		d.emitNotify("cantrip", fmt.Sprintf("saved hotkey %s, but it is not active: %v", hotkey, err))
+		bindingErr = fmt.Sprintf("saved hotkey %s, but it is not active: %v", hotkey, err)
+	}
+	d.mu.Lock()
+	changed := d.hotkeyErr != bindingErr
+	d.hotkeyErr = bindingErr
+	d.mu.Unlock()
+	if changed {
+		d.publishState()
+	}
+	if bindingErr != "" {
+		d.emitNotify("cantrip", bindingErr)
 		return "" // A failed sync can leave either shortcut, so sync again after the next save.
 	}
 	return hotkey

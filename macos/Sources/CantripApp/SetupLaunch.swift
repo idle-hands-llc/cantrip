@@ -3,182 +3,414 @@ import Foundation
 
 @MainActor
 final class SetupLaunch: ObservableObject {
-    enum Step: String {
+    enum Step: String, CaseIterable {
         case microphone, accessibility, hotkey, model
         case loginItem = "login_item"
     }
 
-    enum Screen: Equatable {
-        case offer(String), incompatible(String), newer(String)
-        case step(Step), complete
-        case readLaunchStatus, readSetupStatus, prepare(explicit: Bool), resume
+    enum Notice: Equatable {
+        case upgrade(String), requiredUpgrade(String), readOnly(String)
     }
 
-    @Published private(set) var screen: Screen?
-    @Published private(set) var busy = false
+    enum MicrophoneAccess {
+        case notDetermined, denied, restricted, authorized
+    }
+
+    enum TapStatus: Equatable {
+        case waiting, inactive(String), enabled(String, overridden: Bool)
+    }
+
+    enum HotkeyState: Equatable {
+        case checking, needsConfirmation, waiting, inactive(String), active(String)
+    }
+
+    @Published private(set) var isVisible = false
+    @Published private(set) var notice: Notice?
+    @Published private(set) var isWorking = false
+    @Published private(set) var activeStep: Step?
     @Published private(set) var problem: String?
+    @Published private(set) var rowProblems: [Step: String] = [:]
+    @Published private(set) var microphone: MicrophoneAccess?
+    @Published private(set) var accessibilityGranted: Bool?
+    @Published private(set) var loginStatus: LoginItemStatus?
     @Published private(set) var model: ModelLoadState?
+    @Published private(set) var hotkeyState: HotkeyState = .checking
     @Published var hotkey = ""
 
     private let run: ([String]) async throws -> Data
     private let engine: ParakeetEngine
-    private let microphone: () async -> Bool
-    private let accessibility: () -> Bool
+    private let microphoneStatus: () -> MicrophoneAccess
+    private let requestMicrophone: () async -> Void
+    private let accessibilityStatus: () -> Bool
+    private let requestAccessibility: () -> Void
     private let loginItem: any LoginItemService
-    private let startManager: () async -> Void
+    private let tapStatus: () -> TapStatus
+    private let startManager: () -> Void
+
     private var launched = false
     private var managerStarted = false
+    private var upgradePrepared = false
+    @Published private var status: Status?
+    private var entryToRetry: Entry = .open
+    private var confirmedHotkey: String?
+    private var pendingHotkey: String? // Retained until the enabled tap acknowledges the save.
+    private var suggestedHotkey = ""
+    private var hotkeySaveFailed = false
+    private var work: Task<Void, Never>?
+    private var polling: Task<Void, Never>?
+    private var presentation: UInt64 = 0
+    private var probe: UInt64 = 0
 
     init(run: @escaping ([String]) async throws -> Data, engine: ParakeetEngine,
-         microphone: @escaping () async -> Bool, accessibility: @escaping () -> Bool,
-         loginItem: any LoginItemService, startManager: @escaping () async -> Void) {
+         microphoneStatus: @escaping () -> MicrophoneAccess, requestMicrophone: @escaping () async -> Void,
+         accessibilityStatus: @escaping () -> Bool, requestAccessibility: @escaping () -> Void,
+         loginItem: any LoginItemService, tapStatus: @escaping () -> TapStatus,
+         startManager: @escaping () -> Void) {
         self.run = run
         self.engine = engine
-        self.microphone = microphone
-        self.accessibility = accessibility
+        self.microphoneStatus = microphoneStatus
+        self.requestMicrophone = requestMicrophone
+        self.accessibilityStatus = accessibilityStatus
+        self.requestAccessibility = requestAccessibility
         self.loginItem = loginItem
+        self.tapStatus = tapStatus
         self.startManager = startManager
     }
+
+    deinit { polling?.cancel() }
+
+    var canAct: Bool { isVisible && !isWorking && allowsActions }
+
+    var canContinue: Bool {
+        guard canAct, let next = status?.step else { return false }
+        return verified(next)
+    }
+
+    var isReady: Bool {
+        guard let status, status.can_run, status.next_step.isEmpty, problem == nil, rowProblems.isEmpty,
+              case .active = hotkeyState else { return false }
+        return microphone == .authorized && accessibilityGranted == true && model == .ready && loginStatus == .enabled
+    }
+
+    private var allowsActions: Bool { status != nil && notice == nil && problem == nil }
 
     func launch() async {
         guard !launched else { return }
         launched = true
-        await attempt { try await readLaunchStatus() }
+        await enter(.launch)
     }
 
     func openSetup() async {
-        guard launched, !busy else { return }
-        if case .step = screen { return }
-        await attempt { try await readSetupStatus() }
+        guard launched else { return }
+        if isVisible {
+            await refresh()
+            return
+        }
+        present()
+        let window = presentation
+        await refresh()
+        await work?.value
+        guard current(window) else { return }
+        await enter(status == nil && entryToRetry == .launch ? .launch : .open)
     }
 
     func dismiss() {
-        guard !busy else { return }
-        screen = nil
+        guard isVisible else { return }
+        presentation &+= 1
+        polling?.cancel()
+        polling = nil
+        hotkeySaveFailed = false
+        rowProblems = [:]
+        isVisible = false
     }
 
-    func proceed() async {
-        guard let screen else { return }
-        await attempt {
-            switch screen {
-            case .readLaunchStatus: try await readLaunchStatus()
-            case .readSetupStatus: try await readSetupStatus()
-            case .offer, .incompatible: try await prepare(explicit: true)
-            case .prepare(let explicit): try await prepare(explicit: explicit)
-            case .resume: try await resume()
-            case .step(let step): try await complete(step)
-            case .newer, .complete: self.screen = nil
+    private func present() {
+        guard !isVisible else { return }
+        isVisible = true
+        polling = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                await self?.refresh()
             }
         }
     }
 
-    private func attempt(_ action: () async throws -> Void) async {
-        guard !busy else { return }
-        busy = true
-        problem = nil
-        defer { busy = false }
-        do { try await action() }
-        catch { problem = error.localizedDescription }
+    private func current(_ window: UInt64) -> Bool { presentation == window }
+
+    func refresh() async { _ = await refreshChecks(for: presentation) }
+
+    private func refreshChecks(for window: UInt64) async -> Bool {
+        guard isVisible, current(window) else { return false }
+        probe &+= 1
+        let request = probe
+        let loadedModel = await engine.setupLoadState()
+        guard current(window), request == probe else { return false }
+        let audio = microphoneStatus()
+        let trusted = accessibilityStatus()
+        let login = loginItem.status
+        let hotkey = observeHotkey()
+        if model != loadedModel { model = loadedModel }
+        if microphone != audio { microphone = audio }
+        if accessibilityGranted != trusted { accessibilityGranted = trusted }
+        if loginStatus != login { loginStatus = login }
+        if hotkeyState != hotkey { hotkeyState = hotkey }
+        return true
     }
 
-    private func readLaunchStatus() async throws {
-        // The Go store claims one-time notices; the app does not write its own setup state.
-        let status: Status
-        do { status = try await readStatus("--start") }
-        catch { screen = .readLaunchStatus; throw error }
-        if status.can_run { await startManagerOnce() }
-        switch status.kind {
-        case .notStarted, .incomplete: try await prepare(explicit: false)
-        case .incompatible: screen = .incompatible(status.message)
-        case .compatible: screen = status.notify ? .offer(status.message) : nil
-        case .newer: screen = status.notify ? .newer(status.message) : nil
-        case .current: screen = nil
-        }
-    }
-
-    private func readSetupStatus() async throws {
-        let status: Status
-        do { status = try await readStatus("--status") }
-        catch { screen = .readSetupStatus; throw error }
-        switch status.kind {
-        case .newer: screen = .newer(status.message)
-        case .incompatible: screen = .incompatible(status.message)
-        case .current:
-            if status.can_run { await startManagerOnce() }
-            screen = .complete
-        default: try await prepare(explicit: true)
-        }
-    }
-
-    private func prepare(explicit: Bool) async throws {
-        do { _ = try await run(["setup", "--prepare"] + (explicit ? ["--explicit"] : [])) }
-        catch { screen = .prepare(explicit: explicit); throw error }
-        try await resume()
-    }
-
-    private func resume() async throws {
-        do {
-            let status = try await readStatus("--status")
-            if status.kind == .newer {
-                screen = .newer(status.message)
-            } else if let step = Step(rawValue: status.next_step) {
-                if step == .hotkey {
-                    let data = try await run(["status", "--json", "--no-health"])
-                    hotkey = try JSONDecoder().decode(ConfigHotkey.self, from: data).hotkey
+    private func observeHotkey() -> HotkeyState {
+        guard let status else { return .checking }
+        guard status.outcomes[Step.hotkey.rawValue] == "completed" || confirmedHotkey != nil else { return .needsConfirmation }
+        if hotkeySaveFailed { return .inactive("Hotkey not verified. Save it again to retry binding.") }
+        switch tapStatus() {
+        case .waiting: return .waiting
+        case .inactive(let reason): return .inactive(reason)
+        case .enabled(let binding, let overridden):
+            if let pendingHotkey {
+                guard HostBridge.sameHotkey(binding, pendingHotkey) else {
+                    if overridden {
+                        return .inactive("Cantrip is using \(binding) from CANTRIP_HOTKEY. Remove the override and reopen Cantrip to use the saved hotkey.")
+                    }
+                    return .inactive("Cantrip is still using \(binding). Save again to retry the binding.")
                 }
-                screen = .step(step)
-            } else if status.kind == .current, status.can_run {
-                await startManagerOnce()
-                screen = .complete
-            } else {
-                throw SetupError.unknownStep(status.next_step)
+                self.pendingHotkey = nil
             }
-        } catch {
-            screen = .resume
-            throw error
+            if overridden && !(confirmedHotkey.map { HostBridge.sameHotkey(binding, $0) } ?? false) {
+                return .inactive("CANTRIP_HOTKEY sets the running hotkey to \(binding). Save to confirm this binding, or remove the override and reopen Cantrip.")
+            }
+            updateHotkeySuggestion(binding)
+            return .active(binding)
         }
     }
 
-    private func complete(_ step: Step) async throws {
-        switch step {
-        case .microphone:
-            guard await microphone() else { throw SetupError.microphoneDenied }
-        case .accessibility:
-            guard accessibility() else { throw SetupError.accessibilityDenied }
-        case .hotkey:
-            let value = hotkey.trimmingCharacters(in: .whitespacesAndNewlines)
-            try HostBridge.validateSetupHotkey(value)
-            _ = try await run(["config", "set", "hotkey", value])
-        case .model:
-            model = .loading
+    func retrySetup() async {
+        guard isVisible, problem != nil else { return }
+        await enter(entryToRetry)
+    }
+
+    func applyUpgrade() async {
+        guard isVisible else { return }
+        switch notice {
+        case .upgrade, .requiredUpgrade: await enter(.prepare(explicit: true))
+        default: break
+        }
+    }
+
+    private enum Entry: Equatable {
+        case launch, open, prepare(explicit: Bool)
+    }
+
+    private func enter(_ entry: Entry) async {
+        await serialize { [self] window in
+            problem = nil
+            entryToRetry = entry
             do {
-                try await engine.loadForSetup { [weak self] phase in await self?.reportModel(phase) }
-                model = .ready
+                switch entry {
+                case .launch, .open:
+                    let status = try await readStatus(entry == .launch ? "--start" : "--status")
+                    guard current(window) else { return }
+                    entryToRetry = .open
+                    if entry == .launch {
+                        switch status.kind {
+                        case .notStarted, .incomplete, .incompatible: present()
+                        case .compatible, .newer: if status.notify { present() }
+                        case .current: break
+                        }
+                        apply(status)
+                        if status.kind == .incomplete || status.kind == .notStarted {
+                            try await prepare(explicit: false, window: window)
+                        }
+                    } else {
+                        apply(status)
+                        if status.next_step == "config" && notice == nil {
+                            entryToRetry = .prepare(explicit: false)
+                            throw SetupError.configPending
+                        }
+                    }
+                case .prepare(let explicit):
+                    try await prepare(explicit: explicit, window: window)
+                    if explicit { await recordVerifiedPrefix(window) }
+                }
+                guard current(window), isVisible else { return }
+                await suggestHotkey(window)
             } catch {
-                model = .failed(error.localizedDescription)
+                guard current(window) else { return }
+                problem = error.localizedDescription
+                present()
+            }
+            await refresh()
+        }
+    }
+
+    private func prepare(explicit: Bool, window: UInt64) async throws {
+        entryToRetry = .prepare(explicit: explicit)
+        _ = try await run(["setup", "--prepare"] + (explicit ? ["--explicit"] : []))
+        if explicit { upgradePrepared = true }
+        entryToRetry = .open
+        let status = try await readStatus("--status")
+        guard current(window) else { return }
+        apply(status)
+        if status.next_step == "config" && notice == nil { throw SetupError.configPending }
+    }
+
+    private func suggestHotkey(_ window: UInt64) async {
+        guard pendingHotkey == nil else { return }
+        struct ConfigHotkey: Decodable { let hotkey: String }
+        do {
+            let data = try await run(["status", "--json", "--no-health"])
+            let suggestion = try JSONDecoder().decode(ConfigHotkey.self, from: data).hotkey
+            guard current(window) else { return }
+            updateHotkeySuggestion(suggestion)
+        } catch {
+            if current(window) { rowProblems[.hotkey] = error.localizedDescription }
+        }
+    }
+
+    private func updateHotkeySuggestion(_ suggestion: String) {
+        if hotkey == suggestedHotkey && hotkey != suggestion { hotkey = suggestion }
+        suggestedHotkey = suggestion
+    }
+
+    private func apply(_ status: Status) {
+        self.status = status
+        switch status.kind {
+        case .newer: notice = .readOnly(status.message)
+        case .compatible where !upgradePrepared: notice = .upgrade(status.message)
+        case .incompatible where !upgradePrepared: notice = .requiredUpgrade(status.message)
+        default: notice = nil
+        }
+        if status.kind != .newer, !status.next_step.isEmpty, status.next_step != "config", status.step == nil {
+            problem = "This app does not recognize setup step ‘\(status.next_step)’. Use a matching Cantrip app and CLI, then retry."
+        }
+    }
+
+    func perform(_ step: Step) async {
+        guard canAct else { return }
+        let draft = hotkey
+        let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        await serialize(step: step) { [self] window in
+            guard await checkBeforeAction(window) else { return }
+            rowProblems[step] = nil
+            do {
+                switch step {
+                case .microphone:
+                    if microphoneStatus() != .authorized { await requestMicrophone() }
+                case .accessibility:
+                    if !accessibilityStatus() { requestAccessibility() }
+                case .hotkey:
+                    try HostBridge.validateSetupHotkey(value)
+                    _ = try await run(["config", "set", "hotkey", value])
+                    confirmedHotkey = value
+                    pendingHotkey = value
+                    hotkeySaveFailed = false
+                    suggestedHotkey = draft
+                    if current(window) { updateHotkeySuggestion(value) }
+                case .model:
+                    do { try await engine.loadForSetup() } catch {
+                        _ = await refreshChecks(for: window)
+                        return
+                    }
+                case .loginItem:
+                    if loginItem.status == .notRegistered { try loginItem.register() }
+                    if loginItem.status == .requiresApproval || loginItem.status == .unavailable { loginItem.openSettings() }
+                }
+            } catch {
+                guard current(window) else { return }
+                if step == .hotkey { hotkeySaveFailed = true }
+                rowProblems[step] = error.localizedDescription
+                await refresh()
                 return
             }
-        case .loginItem:
-            try loginItem.register()
+            await recordVerifiedPrefix(window)
         }
-        _ = try await run(["setup", "--record-step", step.rawValue, "completed"])
-        try await resume()
     }
 
-    private func reportModel(_ phase: ModelLoadState) { model = phase }
+    func continueSetup() async {
+        guard canContinue else { return }
+        await serialize(step: status?.step) { [self] window in
+            guard await checkBeforeAction(window) else { return }
+            await recordVerifiedPrefix(window)
+        }
+    }
 
-    private func startManagerOnce() async {
-        guard !managerStarted else { return }
-        managerStarted = true
-        await startManager()
+    private func checkBeforeAction(_ window: UInt64) async -> Bool {
+        do {
+            let status = try await readStatus("--status")
+            guard current(window) else { return false }
+            apply(status)
+            if status.next_step == "config" && notice == nil {
+                entryToRetry = .prepare(explicit: false)
+                throw SetupError.configPending
+            }
+            return allowsActions
+        } catch {
+            if current(window) { problem = error.localizedDescription }
+            return false
+        }
+    }
+
+    private func recordVerifiedPrefix(_ window: UInt64) async {
+        while current(window) {
+            guard await refreshChecks(for: window) else { continue }
+            guard current(window), allowsActions, let next = status?.step, verified(next) else { return }
+            activeStep = next
+            rowProblems[next] = nil
+            do {
+                _ = try await run(["setup", "--record-step", next.rawValue, "completed"])
+            } catch {
+                if current(window) { rowProblems[next] = "Could not save setup progress. \(error.localizedDescription)" }
+                return
+            }
+            // Re-read even if the window closed during the write: Go may now permit startup.
+            guard await checkBeforeAction(window) else { return }
+            if status?.step == next {
+                rowProblems[next] = "Cantrip did not confirm this setup receipt. Retry saving progress."
+                return
+            }
+        }
+    }
+
+    private func verified(_ step: Step) -> Bool {
+        switch step {
+        case .microphone: return microphone == .authorized
+        case .accessibility: return accessibilityGranted == true
+        // A saved binding is enough for the receipt. A live tap cannot be a prerequisite for first startup.
+        case .hotkey: return confirmedHotkey != nil && !hotkeySaveFailed
+        case .model: return model == .ready
+        case .loginItem: return loginStatus == .enabled
+        }
+    }
+
+    private func serialize(step: Step? = nil, _ action: @escaping (UInt64) async -> Void) async {
+        guard work == nil else { return }
+        let window = presentation
+        probe &+= 1
+        isWorking = true
+        activeStep = step
+        let task = Task {
+            await action(window)
+            activeStep = nil
+            isWorking = false
+            work = nil
+        }
+        work = task
+        await task.value
     }
 
     private func readStatus(_ action: String) async throws -> Status {
         let data = try await run(["setup", action, "--json"])
-        return try JSONDecoder().decode(Status.self, from: data)
+        let status = try JSONDecoder().decode(Status.self, from: data)
+        let ids = status.steps.map(\.id)
+        guard ids.first == "config", Set(ids).count == ids.count,
+              Set(Step.allCases.map(\.rawValue)).isSubset(of: ids),
+              status.next_step.isEmpty ? status.steps.allSatisfy(status.receipted) : ids.contains(status.next_step) else {
+            throw SetupError.invalidStatus
+        }
+        if status.can_run && !managerStarted {
+            managerStarted = true
+            startManager()
+        }
+        return status
     }
-
-    private struct ConfigHotkey: Decodable { let hotkey: String }
 
     private struct Status: Decodable {
         enum Kind: String, Decodable {
@@ -187,29 +419,38 @@ final class SetupLaunch: ObservableObject {
             case compatible = "older_compatible"
             case incompatible = "older_incompatible"
         }
+        struct PolicyStep: Decodable { let id: String; let optional: Bool }
         let kind: Kind
         let can_run: Bool
         let next_step: String
+        let steps: [PolicyStep]
+        let outcomes: [String: String]
         let notify: Bool
+        var step: Step? { Step(rawValue: next_step) }
+
+        func receipted(_ step: PolicyStep) -> Bool {
+            switch outcomes[step.id] {
+            case "completed": return true
+            case "declined", "not_applicable": return step.optional
+            default: return false
+            }
+        }
         var message: String { messageText ?? "Cantrip setup has changed." }
         private let messageText: String?
 
         private enum CodingKeys: String, CodingKey {
-            case kind, can_run, next_step, notify
+            case kind, can_run, next_step, steps, outcomes, notify
             case messageText = "message"
         }
     }
 
     private enum SetupError: LocalizedError {
-        case microphoneDenied, accessibilityDenied, unknownStep(String)
+        case configPending, invalidStatus
 
         var errorDescription: String? {
             switch self {
-            case .microphoneDenied:
-                return "Allow Cantrip in System Settings → Privacy & Security → Microphone, then click Retry."
-            case .accessibilityDenied:
-                return "Allow Cantrip in System Settings → Privacy & Security → Accessibility, then click Retry."
-            case .unknownStep(let step): return "Cantrip could not resume setup at step ‘\(step)’."
+            case .configPending: return "Cantrip could not prepare its configuration. Retry setup before changing any checks."
+            case .invalidStatus: return "Cantrip returned an invalid setup status. Use a matching Cantrip app and CLI, then retry."
             }
         }
     }

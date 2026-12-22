@@ -39,6 +39,9 @@ type Artifact struct {
 	revision [32]byte
 }
 
+// SourceRevision is the editable source fingerprint used when preparing the artifact.
+func (a *Artifact) SourceRevision() [32]byte { return a.revision }
+
 // Retain gives another owner a reference to an already held pin.
 func (a *Artifact) Retain() { a.refs.Add(1) }
 

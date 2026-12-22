@@ -6,9 +6,10 @@ pkgdesc='Voice-to-text dictation with local speech recognition'
 arch=('x86_64')
 url='https://github.com/idle-hands-llc/cantrip'
 license=('MIT')
-depends=('bash' 'coreutils' 'curl' 'glibc' 'hyprland>=0.56.2' 'jq' 'libnotify' 'libpulse'
-         'python' 'quickshell' 'systemd' 'uv' 'wl-clipboard' 'wtype')
-makedepends=('go' 'qt6-shadertools')
+depends=('bash' 'coreutils' 'curl' 'glibc' 'hyprland>=0.56.2' 'jq' 'libgcc' 'libnotify' 'libpulse'
+         'libstdc++' 'mesa' 'python' 'qt6-base' 'qt6-declarative' 'quickshell' 'systemd' 'uv' 'wl-clipboard' 'wtype')
+makedepends=('gcc' 'go' 'pkgconf' 'qt6-shadertools')
+optdepends=('qt6-shadertools: compile custom glow themes')
 install=cantrip.install
 source=("$pkgname-$_version.tar.gz::@SOURCE_URL@")
 sha256sums=('@SOURCE_SHA256@')

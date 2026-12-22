@@ -896,6 +896,7 @@ func TestRetryKeepsRecordingWhenNotDelivered(t *testing.T) {
 			wav := audio.EncodeWAV(synthSpeech(8000), 16000)
 			writeRetryTestRecording(t, d, name, wav)
 			var notice string
+			log := captureTranscriptionLog(t)
 			d.notifyFn = func(_, body string) { notice = body }
 			d.transcribeRouteFn = func(context.Context, []byte, config.Config) (asr.Result, error) {
 				return asr.Result{Text: test.text}, test.asrErr
@@ -912,8 +913,18 @@ func TestRetryKeepsRecordingWhenNotDelivered(t *testing.T) {
 				t.Fatalf("retry: %+v", res)
 			}
 			waitForRetryTestWorker(t, done)
-			if status := d.HandleCommand("status"); status.Phase != "idle" || status.State.LastText != test.text || notice == "" || status.State.LastError == "" {
+			status := d.HandleCommand("status")
+			if status.Phase != "idle" || status.State.LastText != test.text || notice == "" || status.State.LastError == "" {
 				t.Fatalf("retry did not return to idle with expected text and an error: notice %q, status %+v", notice, status.State)
+			}
+			if test.asrErr == nil {
+				cause := context.DeadlineExceeded.Error()
+				if output := log(); !strings.Contains(output, cause) || strings.Contains(output, test.text) {
+					t.Errorf("copy failure should log the cause without the transcript: %q", output)
+				}
+				if strings.Contains(notice+status.State.LastError, cause) {
+					t.Error("copy failure details were not limited to the daemon log")
+				}
 			}
 			if entries := readRecordingEntries(t, d); len(entries) != 1 || entries[0].Name() != name {
 				t.Fatalf("expected original recording only, got %v", entries)

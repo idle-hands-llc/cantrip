@@ -3,6 +3,7 @@ package themes
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,6 +20,8 @@ const (
 	maxArtifactBytes = 4 << 20
 	maxDiagnostics   = 8 << 10
 )
+
+var errCompilerUnavailable = errors.New("theme compiler unavailable")
 
 // Compile returns a Qt shader package or translated MSL. In particular,
 // successful MSL translation says nothing about Metal pipeline creation.
@@ -116,14 +119,14 @@ func compilerPaths(target Target) (compiler, translator string, err error) {
 			compiler = findTool("/usr/lib/qt6/bin/qsb", "/usr/lib64/qt6/bin/qsb", "qsb")
 		}
 		if compiler == "" {
-			err = fmt.Errorf("qsb unavailable: custom themes require Qt 6 Shader Tools; set CANTRIP_QSB to its qsb executable")
+			err = fmt.Errorf("%w: qsb unavailable; custom themes require Qt 6 Shader Tools; set CANTRIP_QSB to its qsb executable", errCompilerUnavailable)
 		}
 		return
 	}
 	compiler = findTool("/opt/homebrew/bin/glslangValidator", "/usr/local/bin/glslangValidator", "glslangValidator")
 	translator = findTool("/opt/homebrew/bin/spirv-cross", "/usr/local/bin/spirv-cross", "spirv-cross")
 	if compiler == "" || translator == "" {
-		err = fmt.Errorf("custom themes require glslangValidator and spirv-cross; install with `brew install glslang spirv-cross` or put the executables on PATH")
+		err = fmt.Errorf("%w: custom themes require glslangValidator and spirv-cross; install with `brew install glslang spirv-cross` or put the executables on PATH", errCompilerUnavailable)
 	}
 	return
 }
@@ -143,26 +146,34 @@ func runCompiler(ctx context.Context, dir, tool, sourceName string, args ...stri
 	cmd := exec.CommandContext(ctx, tool, args...)
 	cmd.Dir = dir
 	cmd.WaitDelay = 100 * time.Millisecond // Don't wait for inherited diagnostic pipes after exit.
-	var diag compilerDiagnostics
+	var diag boundedDiagnostics
 	cmd.Stdout, cmd.Stderr = &diag, &diag
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return fmt.Errorf("%s: %w", filepath.Base(tool), ctx.Err())
 	}
 	if err != nil {
+		var start *os.PathError
+		if errors.As(err, &start) {
+			return fmt.Errorf("%w: %w", errCompilerUnavailable, err)
+		}
 		text := diag.buffer.String()
+		rejected := false
 		if sourceName != "" {
 			// Some qsb versions discard linker diagnostics. For glslang, keep
 			// source-line errors primary when a syntax error also breaks linking.
 			missingRender := strings.Contains(text, "No function definition (body) found:") &&
 				strings.Contains(text, "\n    render(") && !shaderLocation.MatchString(text)
 			if missingRender {
+				rejected = true
 				text = fmt.Sprintf("%s: check that the fragment defines `vec4 render(Shape s)`\n%s", sourceName, text)
-			} else if strings.TrimSpace(text) == "Shader baking failed:" {
+			} else if !diag.discarded && strings.TrimSpace(text) == "Shader baking failed:" {
+				rejected = true
 				text = fmt.Sprintf("%s: the compiler gave no details; check that `vec4 render(Shape s)` and every function the theme calls are defined\n%s", sourceName, text)
 			}
 			text = shaderLocation.ReplaceAllStringFunc(text, func(match string) string {
 				severity, location, _ := strings.Cut(match, ": ")
+				rejected = rejected || severity == "ERROR"
 				label, rest, _ := strings.Cut(location, ":")
 				switch label {
 				case "0":
@@ -178,6 +189,12 @@ func runCompiler(ctx context.Context, dir, tool, sourceName string, args ...stri
 		if len(text) > maxDiagnostics || diag.discarded {
 			text = text[:min(len(text), maxDiagnostics)] + "\n(diagnostics truncated)"
 		}
+		// A nonzero exit without rejection diagnostics can be an infrastructure
+		// failure, such as an unwritable output file.
+		var exit *exec.ExitError
+		if rejected && errors.As(err, &exit) && exit.ExitCode() > 0 {
+			err = fmt.Errorf("%w: %w", errThemeCheck, err)
+		}
 		return fmt.Errorf("%s: %w\n%s", filepath.Base(tool), err, strings.TrimSpace(text))
 	}
 	return nil
@@ -186,12 +203,12 @@ func runCompiler(ctx context.Context, dir, tool, sourceName string, args ...stri
 // glslang and qsb report numeric source IDs for the three #line regions.
 var shaderLocation = regexp.MustCompile(`(?:ERROR|WARNING): [012]:[0-9]+:`)
 
-type compilerDiagnostics struct {
+type boundedDiagnostics struct {
 	buffer    bytes.Buffer
 	discarded bool
 }
 
-func (d *compilerDiagnostics) Write(p []byte) (int, error) {
+func (d *boundedDiagnostics) Write(p []byte) (int, error) {
 	n := min(len(p), maxDiagnostics-d.buffer.Len())
 	_, _ = d.buffer.Write(p[:n])
 	d.discarded = d.discarded || n < len(p)

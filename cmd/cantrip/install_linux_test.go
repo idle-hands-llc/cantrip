@@ -28,10 +28,19 @@ func TestMakeInstallStagesWithoutSessionOrCheckout(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(f.work, "bin/cantrip"), string(binary), 0o755)
 	writeFile(t, filepath.Join(f.work, "bin/edge-glow.frag.qsb"), "packaged shader", 0o644)
+	writeFile(t, filepath.Join(f.work, "bin/cantrip-theme-render"), "prebuilt renderer", 0o755)
+	for _, name := range []string{"ThemeGallery.qml", "ThemeChoice.qml"} {
+		path := filepath.Join("omarchy-plugin", name)
+		data, err := os.ReadFile(filepath.Join(checkout, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(f.work, path), string(data), 0o644)
+	}
 	// No user manager or build tools. HOME and the checkout are deliberately outside DESTDIR.
 	localBin := filepath.Join(home, ".local", "bin")
 	writeFile(t, filepath.Join(localBin, "uv"), "#!/bin/sh\nexit 1\n", 0o755)
-	for _, name := range []string{"systemctl", "systemd-run", "go", "qsb", "uv"} {
+	for _, name := range []string{"systemctl", "systemd-run", "go", "qsb", "g++", "pkg-config", "uv"} {
 		if err := os.Remove(filepath.Join(f.tools, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -60,8 +69,9 @@ func TestMakeInstallStagesWithoutSessionOrCheckout(t *testing.T) {
 	}
 	prefix := filepath.Join(stage, "usr")
 	for _, path := range []string{
-		"bin/cantrip", "lib/cantrip/linux.sh", "lib/cantrip/local-asr/server.py", "lib/cantrip/local-asr/pyproject.toml", "lib/cantrip/local-asr/uv.lock",
-		"share/cantrip/overlay/shell.qml", "share/cantrip/overlay/edge-glow.frag.qsb", "share/cantrip/omarchy-plugin/Panel.qml",
+		"bin/cantrip", "lib/cantrip/cantrip-theme-render", "lib/cantrip/linux.sh", "lib/cantrip/local-asr/server.py", "lib/cantrip/local-asr/pyproject.toml", "lib/cantrip/local-asr/uv.lock",
+		"share/cantrip/overlay/shell.qml", "share/cantrip/overlay/GlowEffect.qml", "share/cantrip/overlay/edge-glow.frag.qsb", "share/cantrip/omarchy-plugin/Panel.qml",
+		"share/cantrip/omarchy-plugin/ThemeGallery.qml", "share/cantrip/omarchy-plugin/ThemeChoice.qml",
 		"lib/systemd/user/cantrip.service", "lib/systemd/user/cantrip-overlay.service", "lib/systemd/user/cantrip-asr.service",
 		"share/applications/cantrip.desktop", "share/licenses/cantrip/LICENSE", "share/licenses/cantrip/THIRD_PARTY_NOTICES.md",
 	} {
@@ -72,6 +82,9 @@ func TestMakeInstallStagesWithoutSessionOrCheckout(t *testing.T) {
 		if bytes.Contains(data, []byte(f.work)) || bytes.Contains(data, []byte(stage)) {
 			t.Errorf("staged file %s contains the build/staging directory", path)
 		}
+	}
+	if info, err := os.Stat(filepath.Join(prefix, "lib/cantrip/cantrip-theme-render")); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("renderer is not staged as an executable: %v, %v", info, err)
 	}
 	if err := os.Rename(f.work, f.work+"-moved"); err != nil {
 		t.Fatal(err)

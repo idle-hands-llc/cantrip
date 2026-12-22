@@ -88,6 +88,34 @@ func TestArmEscapePreflight(t *testing.T) {
 	}
 }
 
+func TestBindingStateAcceptsHyprlandModifierNames(t *testing.T) {
+	fakeEscapeIPC(t, func(_, _ string) string {
+		return `[{"key":"Space","modmask":64,"description":"Cantrip (toggle)"},{"key":"Return","modmask":8,"description":"Cantrip (toggle)"}]`
+	})
+	for _, hotkey := range []string{"super+space", "win+space", "logo+space", "meta+space", "mod4+space", "alt+return", "mod1+return"} {
+		if state, err := BindingState(hotkey); err != nil || state != "loaded" {
+			t.Errorf("%s: %q, %v", hotkey, state, err)
+		}
+	}
+}
+
+func TestBindingStateReadsLuaKeycodesAndUniversalSubmaps(t *testing.T) {
+	for _, tc := range []struct{ name, hotkey, binds, want string }{
+		{"own Lua keycode", "super+code:61", `[{"key":"","keycode":0,"modmask":64,"description":"Cantrip (toggle)"}]`, "loaded"},
+		{"unknown Lua keycode", "super+code:61", `[{"key":"","keycode":0,"modmask":64,"description":""}]`, "missing"},
+		{"own keycode with another modifier", "super+code:61", `[{"key":"","keycode":0,"modmask":8,"description":"Cantrip (toggle)"}]`, "missing"},
+		{"universal submap conflict", "super+space", `[{"key":"Space","modmask":64,"submap":"mode","submap_universal":"true","description":"other"}]`, "conflict"},
+		{"other submap", "super+space", `[{"key":"Space","modmask":64,"submap":"mode","submap_universal":"false","description":"other"}]`, "missing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeEscapeIPC(t, func(_, _ string) string { return tc.binds })
+			if state, err := BindingState(tc.hotkey); err != nil || state != tc.want {
+				t.Fatalf("%q, %v; want %q", state, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestArmEscapeRevokesMarkerOnIPCFailure(t *testing.T) {
 	for _, press := range []bool{false, true} {
 		t.Run(fmt.Sprintf("keypress_won=%v", press), func(t *testing.T) {

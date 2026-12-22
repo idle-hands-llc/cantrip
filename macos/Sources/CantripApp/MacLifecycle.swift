@@ -3,30 +3,34 @@ import Darwin
 import Foundation
 import ServiceManagement
 
-@MainActor
-protocol LoginItemService {
-    func register() throws
-    func unregister() throws
+enum LoginItemStatus {
+    case enabled, requiresApproval, notRegistered, unavailable
 }
 
-enum LoginItemError: LocalizedError {
-    case needsApproval
-
-    var errorDescription: String? {
-        "Allow Cantrip in System Settings → General → Login Items, then click Retry."
-    }
+@MainActor
+protocol LoginItemService {
+    var status: LoginItemStatus { get }
+    func register() throws
+    func openSettings()
+    func unregister() throws
 }
 
 @MainActor
 struct MainAppLoginItem: LoginItemService {
     private let service = SMAppService.mainApp
 
-    func register() throws {
-        if service.status != .enabled && service.status != .requiresApproval {
-            try service.register()
+    var status: LoginItemStatus {
+        switch service.status {
+        case .enabled: return .enabled
+        case .requiresApproval: return .requiresApproval
+        case .notRegistered: return .notRegistered
+        default: return .unavailable
         }
-        guard service.status == .enabled else { throw LoginItemError.needsApproval }
     }
+
+    func register() throws { try service.register() }
+
+    func openSettings() { SMAppService.openSystemSettingsLoginItems() }
 
     func unregister() throws {
         if service.status != .notRegistered && service.status != .notFound {
@@ -61,7 +65,7 @@ enum MacLifecycle {
         try quit()
     }
 
-    // Invoked by the bundled CLI, without launching another menu, wizard or daemon.
+    // Invoked by the bundled CLI, without launching another menu, setup window or daemon.
     static func run(_ option: String) {
         guard option == "--remove-setup" || option == "--quit-for-restart" else { return }
         do {

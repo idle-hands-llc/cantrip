@@ -86,6 +86,7 @@ final class HostBridge {
     private let audioSockPath: String
     private let daemonSockPath: String
     private let recognitionEngine: any LocalRecognitionEngine
+    private let accessibilityTrusted: () -> Bool
 
     private let stateLock = NSLock()
     private var running = false
@@ -93,11 +94,12 @@ final class HostBridge {
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var axRetryTimer: Timer?
+    private var eventTapRecoveryTimer: Timer?
 
     private let hotkeyLock = NSLock()
-    private var hotkeyKeyCode: CGKeyCode = 49 // Space
-    private var hotkeyModifiers: CGEventFlags = [.maskControl]
+    private var hotkeyBinding: (keyCode: CGKeyCode, modifiers: CGEventFlags)?
+    private var hotkeySyncRevision: UInt64 = 0
+    @MainActor private var reconcilingHotkey = false
 
     /// Escape cancels only while a dictation is under way; otherwise it reaches the focused app.
     private let activeLock = NSLock()
@@ -108,13 +110,13 @@ final class HostBridge {
     private var deliveryDaemonPID: pid_t?
     private let paste = HostPaste(board: { NSPasteboard.general }, focusedWindow: { HostBridge.focusedPasteWindow() })
 
-    init(hostSockPath: String, audioSockPath: String, daemonSockPath: String, initialHotkey: String,
-         recognitionEngine: any LocalRecognitionEngine) {
+    init(hostSockPath: String, audioSockPath: String, daemonSockPath: String,
+         recognitionEngine: any LocalRecognitionEngine, accessibilityTrusted: @escaping () -> Bool = AXIsProcessTrusted) {
         self.hostSockPath = hostSockPath
         self.audioSockPath = audioSockPath
         self.daemonSockPath = daemonSockPath
         self.recognitionEngine = recognitionEngine
-        _ = try? updateHotkey(initialHotkey)
+        self.accessibilityTrusted = accessibilityTrusted
     }
 
     func start() throws {
@@ -152,9 +154,13 @@ final class HostBridge {
     /// Installs the global hotkey tap once our own Go daemon child is verified serving.
     /// Runs synchronously when already on the main thread so startup/teardown stay ordered.
     func enableEventTap(daemonPID: pid_t) {
-        let setupTap = {
+        let setupTap = { [self] in
             self.deliveryDaemonPID = daemonPID
-            self.installEventTap(prompt: true)
+            self.recoverEventTap()
+            self.eventTapRecoveryTimer?.invalidate()
+            let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.recoverEventTap() }
+            self.eventTapRecoveryTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
         }
         if Thread.isMainThread {
             setupTap()
@@ -168,16 +174,9 @@ final class HostBridge {
         let teardownTap = {
             self.deliveryDaemonPID = nil
             self.paste.invalidateDestination()
-            self.axRetryTimer?.invalidate()
-            self.axRetryTimer = nil
-            if let tap = self.eventTap {
-                CGEvent.tapEnable(tap: tap, enable: false)
-            }
-            if let src = self.runLoopSource {
-                CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes)
-            }
-            self.eventTap = nil
-            self.runLoopSource = nil
+            self.eventTapRecoveryTimer?.invalidate()
+            self.eventTapRecoveryTimer = nil
+            self.removeEventTap()
         }
         if Thread.isMainThread {
             teardownTap()
@@ -231,15 +230,48 @@ final class HostBridge {
         return daemonBusy || captureStreams > 0
     }
 
-    func updateHotkey(_ spec: String) throws {
+    func configureStartupHotkey(_ spec: String) { _ = try? updateHotkey(spec, initial: true) }
+
+    private func updateHotkey(_ spec: String, initial: Bool = false, atRevision revision: UInt64? = nil) throws {
         let parsed = try Self.parseHotkey(spec)
-        hotkeyLock.lock()
-        hotkeyKeyCode = parsed.keyCode
-        hotkeyModifiers = parsed.modifiers
-        hotkeyLock.unlock()
+        hotkeyLock.withLock {
+            // A live socket sync can arrive during startup or a reconciliation request.
+            if let expected = initial ? 0 : revision, expected != hotkeySyncRevision { return }
+            hotkeyBinding = parsed
+            if !initial { hotkeySyncRevision &+= 1 }
+        }
+    }
+
+    @MainActor
+    func reconcileHotkey(_ spec: String, daemonPID: pid_t) async {
+        guard deliveryDaemonPID == daemonPID, !reconcilingHotkey,
+              let binding = try? Self.parseHotkey(spec) else { return }
+        let revision: UInt64? = hotkeyLock.withLock {
+            if let hotkeyBinding, hotkeyBinding == binding { return nil }
+            return hotkeySyncRevision
+        }
+        guard let revision else { return }
+        reconcilingHotkey = true
+        defer { reconcilingHotkey = false }
+
+        // A stale state snapshot is only a mismatch signal. Ask the verified daemon to
+        // reload the current config, then yield to any socket sync received while waiting.
+        let socketPath = daemonSockPath
+        let response: Data? = await withCheckedContinuation { reply in
+            DispatchQueue.global(qos: .utility).async {
+                reply.resume(returning: Self.sendDaemonCommand("reload", socketPath: socketPath, replyFrom: daemonPID))
+            }
+        }
+        struct ReloadReply: Decodable { let ok: Bool; let state: CantripState? }
+        guard deliveryDaemonPID == daemonPID, let response,
+              let reload = try? JSONDecoder().decode(ReloadReply.self, from: response), reload.ok,
+              let state = reload.state, state.pid == Int(daemonPID), state.phase != "stopped" else { return }
+        try? updateHotkey(state.hotkey, atRevision: revision)
     }
 
     // MARK: - Global Hotkey (CGEventTap)
+
+    static func hasAccessibility() -> Bool { AXIsProcessTrusted() }
 
     static func requestAccessibility() -> Bool {
         if AXIsProcessTrusted() { return true }
@@ -247,14 +279,42 @@ final class HostBridge {
         return AXIsProcessTrustedWithOptions(opts)
     }
 
-    private func installEventTap(prompt: Bool) {
-        if eventTap != nil { return }
-
-        guard prompt ? Self.requestAccessibility() : AXIsProcessTrusted() else {
-            scheduleAccessibilityRetry()
+    // Called on the main thread. Recovery never invokes the prompt-capable trust API.
+    func recoverEventTap() {
+        guard deliveryDaemonPID != nil else { return }
+        guard accessibilityTrusted() else {
+            removeEventTap()
             return
         }
+        if let tap = eventTap, CFMachPortIsValid(tap), let source = runLoopSource, CFRunLoopSourceIsValid(source) {
+            if !CGEvent.tapIsEnabled(tap: tap) { CGEvent.tapEnable(tap: tap, enable: true) }
+            return
+        }
+        removeEventTap()
+        installEventTap()
+    }
 
+    func hasEnabledHotkey(_ spec: String, daemonPID: pid_t) -> Bool {
+        guard deliveryDaemonPID == daemonPID, accessibilityTrusted(),
+              let tap = eventTap, CFMachPortIsValid(tap), CGEvent.tapIsEnabled(tap: tap),
+              let source = runLoopSource, CFRunLoopSourceIsValid(source),
+              (try? Self.validateSetupHotkey(spec)) != nil else { return false }
+        return hasHotkeyBinding(spec)
+    }
+
+    func hasHotkeyBinding(_ spec: String) -> Bool {
+        guard let binding = try? Self.parseHotkey(spec) else { return false }
+        return hotkeyLock.withLock { hotkeyBinding.map { $0 == binding } ?? false }
+    }
+
+    private func removeEventTap() {
+        if let tap = eventTap { CGEvent.tapEnable(tap: tap, enable: false) }
+        if let source = runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        eventTap = nil
+        runLoopSource = nil
+    }
+
+    private func installEventTap() {
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
         let refcon = UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
 
@@ -267,8 +327,8 @@ final class HostBridge {
                 guard let userInfo else { return Unmanaged.passUnretained(event) }
                 let bridge = Unmanaged<HostBridge>.fromOpaque(userInfo).takeUnretainedValue()
                 if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                    if let t = bridge.eventTap {
-                        CGEvent.tapEnable(tap: t, enable: true)
+                    if bridge.deliveryDaemonPID != nil, bridge.accessibilityTrusted(), let tap = bridge.eventTap {
+                        CGEvent.tapEnable(tap: tap, enable: true)
                     }
                     return Unmanaged.passUnretained(event)
                 }
@@ -279,7 +339,7 @@ final class HostBridge {
                 if type == .keyDown && HostBridge.isPlainEscape(keyCode, event.flags) && bridge.dictationActive() {
                     if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
                         DispatchQueue.global(qos: .userInteractive).async {
-                            bridge.sendDaemonCommand("cancel")
+                            HostBridge.sendDaemonCommand("cancel", socketPath: bridge.daemonSockPath)
                         }
                     }
                     return nil
@@ -287,7 +347,7 @@ final class HostBridge {
                 if type == .keyDown && bridge.matchesHotkey(event) {
                     if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
                         DispatchQueue.global(qos: .userInteractive).async {
-                            bridge.sendDaemonCommand("toggle")
+                            HostBridge.sendDaemonCommand("toggle", socketPath: bridge.daemonSockPath)
                         }
                     }
                     return nil
@@ -295,34 +355,11 @@ final class HostBridge {
                 return Unmanaged.passUnretained(event)
             },
             userInfo: refcon
-        ) else {
-            NSLog("[cantrip-mac] CGEventTap creation failed — retrying once Accessibility permission is active")
-            scheduleAccessibilityRetry()
-            return
-        }
-
-        axRetryTimer?.invalidate()
-        axRetryTimer = nil
+        ), let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else { return }
         eventTap = tap
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
-    }
-
-    private func scheduleAccessibilityRetry() {
-        guard axRetryTimer == nil else { return }
-        axRetryTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            if !self.isRunning() {
-                self.axRetryTimer?.invalidate()
-                self.axRetryTimer = nil
-                return
-            }
-            if AXIsProcessTrusted() {
-                self.installEventTap(prompt: false)
-            }
-        }
     }
 
     private static let escapeKeyCode: CGKeyCode = 53
@@ -337,11 +374,8 @@ final class HostBridge {
         let flags = event.flags.intersection(Self.hotkeyModifierMask)
 
         hotkeyLock.lock()
-        let wantCode = hotkeyKeyCode
-        let wantMods = hotkeyModifiers
-        hotkeyLock.unlock()
-
-        return code == wantCode && flags == wantMods
+        defer { hotkeyLock.unlock() }
+        return code == hotkeyBinding?.keyCode && flags == hotkeyBinding?.modifiers
     }
 
     enum HotkeyParseError: Error, LocalizedError {
@@ -369,6 +403,11 @@ final class HostBridge {
         "F1": 122, "F2": 120, "F3": 99, "F4": 118, "F5": 96, "F6": 97, "F7": 98,
         "F8": 100, "F9": 101, "F10": 109, "F11": 103, "F12": 111,
     ]
+
+    static func sameHotkey(_ lhs: String, _ rhs: String) -> Bool {
+        guard let lhs = try? parseHotkey(lhs), let rhs = try? parseHotkey(rhs) else { return false }
+        return lhs == rhs
+    }
 
     static func validateSetupHotkey(_ spec: String) throws {
         let parsed = try parseHotkey(spec)
@@ -402,10 +441,11 @@ final class HostBridge {
         return (finalKey, mods)
     }
 
-    private func sendDaemonCommand(_ command: String) {
-        guard var addr = try? UnixSocket.makeAddress(daemonSockPath) else { return }
+    @discardableResult
+    private static func sendDaemonCommand(_ command: String, socketPath: String, replyFrom daemonPID: pid_t? = nil) -> Data? {
+        guard var addr = try? UnixSocket.makeAddress(socketPath) else { return nil }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { return }
+        guard fd >= 0 else { return nil }
         defer { close(fd) }
         UnixSocket.disableSigPipe(fd: fd)
         let rc = withUnsafePointer(to: &addr) {
@@ -413,8 +453,10 @@ final class HostBridge {
                 connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
-        guard rc == 0 else { return }
-        _ = UnixSocket.writeAll(fd: fd, data: Data("{\"command\":\"\(command)\"}\n".utf8))
+        guard rc == 0, daemonPID == nil || UnixSocket.peerPID(fd: fd) == daemonPID,
+              UnixSocket.writeAll(fd: fd, data: Data("{\"command\":\"\(command)\"}\n".utf8)),
+              daemonPID != nil else { return nil }
+        return UnixSocket.readLine(fd: fd, maxBytes: 256 * 1024)
     }
 
     private func acceptLoop(listenFD: Int32, sockPath: String, onClient: @escaping (Int32) -> Void) {

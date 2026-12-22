@@ -1,11 +1,18 @@
 import AppKit
+import Dispatch
 import SwiftUI
 
 @main
 enum CantripMain {
     @MainActor
     static func main() {
-        if let option = CommandLine.arguments.dropFirst().first { MacLifecycle.run(option) }
+        if let option = CommandLine.arguments.dropFirst().first {
+            if option == "--render-theme" {
+                Task.detached { await ThemeRender.run() }
+                dispatchMain()
+            }
+            MacLifecycle.run(option)
+        }
         CantripDesktopApp.main()
     }
 }
@@ -16,9 +23,7 @@ struct CantripDesktopApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            PanelView(manager: manager, openSetup: appDelegate.openSetup)
-                .onAppear { manager.openPanel() }
-                .onDisappear { manager.closePanel() }
+            PanelView(manager: manager, picker: manager.pickerCatalog, openSetup: appDelegate.openSetup, openGallery: appDelegate.openGallery)
         } label: {
             CantripMenuBarIcon(
                 active: manager.isActive,
@@ -36,6 +41,7 @@ struct CantripDesktopApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var manager: DaemonManager?
     private var setupWindow: SetupWindow?
+    private var themeGalleryWindow: ThemeGalleryWindow?
     private var launchFinished = false
     private var setupRequested = false
 
@@ -54,8 +60,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupRequested = true
         guard launchFinished, let manager else { return }
         setupRequested = false
-        if manager.setup.screen != nil { setupWindow?.show() }
+        if manager.setup.isVisible { setupWindow?.show() }
         Task { await manager.setup.openSetup() }
+    }
+
+    func openGallery() {
+        guard let manager else { return }
+        if themeGalleryWindow == nil { themeGalleryWindow = ThemeGalleryWindow(manager: manager) }
+        themeGalleryWindow?.show()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -111,15 +123,9 @@ struct CantripMenuBarIcon: View {
 
 struct PanelView: View {
     @ObservedObject var manager: DaemonManager
+    @ObservedObject var picker: ThemePickerCatalog
     let openSetup: () -> Void
-
-    private var catalog: ThemeCatalog { manager.themeCatalog ?? .fallback }
-    private var isPreview: Bool { manager.startupSucceeded && manager.state.phase == "preview" }
-    private var isDevPreview: Bool { isPreview && manager.state.preview_owner == "dev" }
-    private var previewHint: String {
-        if isDevPreview { return manager.state.preview_mode == "synthetic" ? "SIMULATED DEV PREVIEW" : "LIVE DEV PREVIEW" }
-        return isPreview ? "LIVE PREVIEW · SPEAK TO TEST" : "CLICK TO PREVIEW LIVE"
-    }
+    let openGallery: () -> Void
 
     private var statusLabel: String {
         if !manager.startupSucceeded || !manager.daemonRunning { return "STOPPED" }
@@ -128,7 +134,7 @@ struct PanelView: View {
         case "listening": return "LISTENING"
         case "transcribing": return "TRANSCRIBING"
         case "pasting": return "PASTING"
-        case "idle": return manager.asrModeHealthy ? "READY" : "IDLE"
+        case "idle": return "IDLE"
         default: return "STOPPED"
         }
     }
@@ -199,201 +205,91 @@ struct PanelView: View {
             }
 
             if manager.startupSucceeded {
-                // Telemetry card
-                VStack(spacing: 6) {
-                    telemetryRow("HOTKEY", value: manager.state.hotkey)
-                    telemetryRow("ASR", value: asrRouteLabel, accent: manager.asrModeHealthy) {
-                        manager.cycleASRMode()
-                    }
-                    telemetryRow("LAST ASR", value: lastBackendLabel, warn: manager.state.last_asr_fallback)
-                    telemetryRow("MODEL", value: manager.state.model.split(separator: "/").last.map(String.init) ?? manager.state.model)
-                    telemetryRow(
-                        "LLM",
-                        value: (manager.state.postprocess_enabled ? (manager.state.postprocess_model.isEmpty ? "on" : manager.state.postprocess_model) : "off") + "  (toggle)",
-                        accent: manager.state.postprocess_enabled
-                    ) { manager.togglePostProcess() }
-                    telemetryRow("GLOW", value: "\(manager.state.glow_target)  (switch)", accent: true) {
-                        manager.toggleGlowTarget()
-                    }
-                    telemetryRow("SOUNDS", value: (manager.state.sounds ? "on" : "off") + "  (toggle)", accent: true) {
-                        manager.toggleSounds()
-                    }
-                    telemetryRow("LATENCY", value: latencyLabel)
+                ScrollView {
+                    panelDetails
                 }
-                .padding(8)
-                .background(Color.secondary.opacity(0.08))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                if manager.bundledModelFailed {
-                    Text("Local model unavailable. Check internet access and free disk space, then quit and reopen Cantrip to retry.")
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-
-                // Live flavor picker
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("GLOW FLAVOR")
-                            .font(.system(.caption2, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text(previewHint)
-                            .font(.system(.caption2, design: .monospaced))
-                            .foregroundStyle(isPreview ? Color.accentColor : Color.secondary)
-                    }
-
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                        ForEach(catalog.builtinStyles) { theme in
-                            themeButton(theme.id) { _ in Text(theme.id) }
-                        }
-                    }
-                    if !catalog.customStyles.isEmpty {
-                        Text("CUSTOM")
-                            .font(.system(.caption2, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.top, 4)
-                        if catalog.customStyles.count > 3 {
-                            ScrollView { customThemes }
-                                .frame(height: 130)
-                        } else {
-                            customThemes
-                        }
-                    }
-                    if manager.state.glow_style.hasPrefix("custom/"),
-                       !catalog.customStyles.contains(where: { $0.id == manager.state.glow_style }) {
-                        let id = manager.state.glow_style
-                        let status = manager.themeCatalog == nil || manager.themeCatalogError != nil ? "not listed" : "source missing"
-                        themeDiagnostic("Configured: \(id) (\(status)). Run cantrip theme check \(id).")
-                    }
-                }
-
-                if !displayedError.isEmpty {
-                    Text(displayedError)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.red)
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.red.opacity(0.10))
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-
-                if let error = manager.themeSelectionError { themeDiagnostic(error) }
-                if let error = manager.themePreviewError { themeDiagnostic(error) }
-                if let error = manager.state.theme_error, !error.isEmpty { themeDiagnostic(error) }
-                if let error = manager.themeCatalogError { themeDiagnostic(error) }
-
-                if !manager.state.last_text.isEmpty {
-                    Button {
-                        manager.copyLastTranscript()
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(manager.copiedFeedback ? "COPIED TO CLIPBOARD" : "LAST TRANSCRIPT (CLICK TO COPY)")
-                                .font(.system(.caption2, design: .monospaced))
-                                .foregroundStyle(manager.copiedFeedback ? Color.accentColor : Color.secondary)
-                            Text(manager.state.last_text)
-                                .font(.system(.caption, design: .monospaced))
-                                .lineLimit(3)
-                                .multilineTextAlignment(.leading)
-                        }
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.secondary.opacity(0.08))
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                // Action row
+                .scrollIndicators(.visible)
+                .frame(height: 480)
+                .onAppear { manager.openPanel() }
+                .onDisappear { manager.closePicker(.panel) }
                 HStack(spacing: 8) {
-                    actionButton(manager.state.phase == "listening" ? "STOP" : "RECORD", primary: true) {
-                        manager.runCLI(["toggle"])
-                    }
-                    let previewAction: ThemePickerCommands.PreviewAction = isPreview ? .stop : .start
-                    actionButton(isDevPreview ? "DEV PREVIEW" : (previewAction == .stop ? "STOP PREVIEW" : "PREVIEW"), primary: isPreview) {
-                        manager.preview(previewAction)
-                    }
-                    .disabled(isDevPreview)
-                    .help(isDevPreview ? "Use Ctrl-C in the dev terminal to stop this preview." : "Toggle live preview")
-                    actionButton("CONFIG", primary: false) {
-                        manager.openConfigFile()
-                    }
+                    Button(manager.state.phase == "listening" ? "Stop recording" : "Record") { manager.runCLI(["toggle"]) }
+                        .buttonStyle(.borderedProminent)
+                    ThemePreviewButton(manager: manager)
+                    Spacer()
+                    Button("Config") { manager.openConfigFile() }
                 }
             }
 
             HStack {
                 Button("Setup", action: openSetup)
-                    .font(.caption)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
                 Spacer()
-                Button("Quit Cantrip") {
-                    NSApp.terminate(nil)
-                }
-                .font(.caption)
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                Button("Quit Cantrip") { NSApp.terminate(nil) }
             }
         }
         .padding(14)
         .frame(width: 368)
     }
 
-    private var customThemes: some View {
-        LazyVStack(spacing: 6) {
-            ForEach(catalog.customStyles) { theme in
-                themeButton(theme.id) { current in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(theme.name).lineLimit(1).truncationMode(.middle)
-                            Text(theme.id).font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if theme.status == "error" {
-                            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-                                .accessibilityLabel("Theme check failed")
-                        }
-                        if current {
-                            Image(systemName: "checkmark").foregroundStyle(Color.accentColor).accessibilityHidden(true)
-                        }
+    private var panelDetails: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(spacing: 6) {
+                telemetryRow("HOTKEY", value: manager.state.hotkey)
+                telemetryRow("ASR", value: asrRouteLabel, accent: manager.asrModeHealthy) { manager.cycleASRMode() }
+                telemetryRow("LAST ASR", value: lastBackendLabel, warn: manager.state.last_asr_fallback)
+                telemetryRow("MODEL", value: manager.state.model.split(separator: "/").last.map(String.init) ?? manager.state.model)
+                telemetryRow(
+                    "LLM",
+                    value: (manager.state.postprocess_enabled ? (manager.state.postprocess_model.isEmpty ? "on" : manager.state.postprocess_model) : "off") + "  (toggle)",
+                    accent: manager.state.postprocess_enabled
+                ) { manager.togglePostProcess() }
+                telemetryRow("GLOW", value: "\(manager.state.glow_target)  (switch)", accent: true) { manager.toggleGlowTarget() }
+                telemetryRow("SOUNDS", value: (manager.state.sounds ? "on" : "off") + "  (toggle)", accent: true) { manager.toggleSounds() }
+                telemetryRow("LATENCY", value: latencyLabel)
+            }
+            .padding(8)
+            .background(Color.secondary.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            if manager.bundledModelFailed {
+                Text("Local model unavailable. Check internet access and free disk space, then quit and reopen Cantrip to retry.")
+                    .font(.caption)
+            }
+
+            ThemeShortPicker(manager: manager, picker: picker, openGallery: openGallery)
+
+            if !displayedError.isEmpty {
+                Text(displayedError)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.red.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+
+            if !manager.state.last_text.isEmpty {
+                Button {
+                    manager.copyLastTranscript()
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(manager.copiedFeedback ? "COPIED TO CLIPBOARD" : "LAST TRANSCRIPT (CLICK TO COPY)")
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                        Text(manager.state.last_text)
+                            .font(.system(.caption, design: .monospaced))
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
                     }
-                    .padding(.horizontal, 8)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .help(theme.error ?? "\(theme.name) (\(theme.id))")
+                .buttonStyle(.bordered)
             }
         }
-    }
-
-    private func themeButton<Label: View>(_ id: String, @ViewBuilder label: (Bool) -> Label) -> some View {
-        let current = manager.state.glow_style == id
-        return Button {
-            manager.selectFlavor(id)
-        } label: {
-            label(current)
-                .font(.system(.caption, design: .monospaced).weight(current ? .bold : .regular))
-                .frame(maxWidth: .infinity, minHeight: 24)
-                .padding(.vertical, 2)
-                .background(current ? Color.accentColor.opacity(0.20) : Color.secondary.opacity(0.08))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(current ? Color.accentColor : Color.secondary.opacity(0.22), lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(current ? .isSelected : [])
-    }
-
-    private func themeDiagnostic(_ message: String) -> some View {
-        Text(message)
-            .font(.system(.caption, design: .monospaced))
-            .foregroundStyle(.orange)
-            .lineLimit(3)
-            .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.orange.opacity(0.10))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .help(message)
+        .padding(2)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -412,25 +308,9 @@ struct PanelView: View {
         }
         if let action {
             Button(action: action) { row }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
         } else {
             row
         }
-    }
-
-    private func actionButton(_ title: String, primary: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(.caption, design: .monospaced).weight(primary ? .bold : .regular))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 7)
-                .background(primary ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.08))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(primary ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-        }
-        .buttonStyle(.plain)
     }
 }

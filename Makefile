@@ -8,15 +8,23 @@ ASR_FILES := local-asr/server.py local-asr/pyproject.toml local-asr/uv.lock
 PLUGIN_FILES := $(wildcard omarchy-plugin/*.qml) omarchy-plugin/manifest.json
 LICENSE_FILES := LICENSE THIRD_PARTY_NOTICES.md
 LINUX_DESKTOP := packaging/linux/cantrip.desktop
-INSTALL_FILES := bin/cantrip overlay/shell.qml bin/edge-glow.frag.qsb $(ASR_FILES) $(PLUGIN_FILES) $(LICENSE_FILES) $(LINUX_DESKTOP)
+LINUX_RENDERER := bin/cantrip-theme-render
+OVERLAY_FILES := overlay/shell.qml overlay/GlowEffect.qml bin/edge-glow.frag.qsb
+INSTALL_FILES := bin/cantrip $(LINUX_RENDERER) $(OVERLAY_FILES) $(ASR_FILES) $(PLUGIN_FILES) $(LICENSE_FILES) $(LINUX_DESKTOP)
 
-.PHONY: build build-darwin shader test check-mac setup update install install-built install-local-asr uninstall
+.PHONY: build build-darwin shader linux-renderer test check-mac setup update install install-built install-local-asr uninstall
 
 shader:
 	mkdir -p bin
 	CANTRIP_QSB="$(QSB)" go run ./cmd/glow-shader bin/edge-glow.frag.qsb
 
-build: shader
+linux-renderer:
+	@mkdir -p bin
+	@set -eu; \
+	flags=$$(pkg-config --cflags --libs Qt6Quick Qt6OpenGL) || { echo 'cantrip: building the theme renderer requires pkg-config and Qt 6 Quick/OpenGL development libraries' >&2; exit 1; }; \
+	$(CXX) -std=c++17 -fPIC $(CPPFLAGS) $(CXXFLAGS) -o $(LINUX_RENDERER) overlay/cantrip-theme-render.cpp $(LDFLAGS) $$flags
+
+build: shader linux-renderer
 	go build -trimpath -o bin/cantrip ./cmd/cantrip
 
 build-darwin:
@@ -73,12 +81,13 @@ install: $(INSTALL_FILES)
 	root="$(DESTDIR)$(PREFIX)"; \
 	if [ -L "$$root/share/cantrip/overlay" ]; then rm "$$root/share/cantrip/overlay"; fi; \
 	install -D -m 755 bin/cantrip "$$root/bin/cantrip"; \
+	install -D -m 755 $(LINUX_RENDERER) "$$root/lib/cantrip/cantrip-theme-render"; \
 	install -D -m 644 scripts/linux.sh "$$root/lib/cantrip/linux.sh"; \
 	install -D -m 644 $(LINUX_DESKTOP) "$$root/share/applications/cantrip.desktop"; \
 	install -d "$$root/lib/cantrip/local-asr" "$$root/lib/systemd/user" "$$root/share/cantrip/overlay" \
 		"$$root/share/cantrip/omarchy-plugin" "$$root/share/licenses/cantrip"; \
 	install -m 644 $(ASR_FILES) "$$root/lib/cantrip/local-asr/"; \
-	install -m 644 overlay/shell.qml bin/edge-glow.frag.qsb "$$root/share/cantrip/overlay/"; \
+	install -m 644 $(OVERLAY_FILES) "$$root/share/cantrip/overlay/"; \
 	install -m 644 $(PLUGIN_FILES) "$$root/share/cantrip/omarchy-plugin/"; \
 	install -m 644 $(LICENSE_FILES) "$$root/share/licenses/cantrip/"; \
 	for unit in cantrip.service cantrip-overlay.service cantrip-asr.service; do \
@@ -97,8 +106,8 @@ uninstall:
 	@if [ -x "$(BIN)" ]; then "$(BIN)" setup --remove; else bash scripts/linux.sh disable-units "$(USER_PREFIX)/lib/systemd/user"; fi
 	rm -f "$(BIN)" $(addprefix "$(USER_PREFIX)/lib/systemd/user/",cantrip.service cantrip-overlay.service cantrip-asr.service) "$(USER_PREFIX)/share/applications/cantrip.desktop" "$(USER_PREFIX)/share/cantrip/local-asr/server.py"
 	@if [ -L "$(USER_PREFIX)/share/cantrip/overlay" ]; then rm "$(USER_PREFIX)/share/cantrip/overlay"; fi
-	rm -f "$(USER_PREFIX)/lib/cantrip/linux.sh" $(addprefix "$(USER_PREFIX)/share/licenses/cantrip/",$(LICENSE_FILES))
-	rm -f "$(USER_PREFIX)/share/cantrip/overlay/shell.qml" "$(USER_PREFIX)/share/cantrip/overlay/edge-glow.frag.qsb" $(addprefix "$(USER_PREFIX)/lib/cantrip/",$(ASR_FILES)) $(addprefix "$(USER_PREFIX)/share/cantrip/",$(PLUGIN_FILES))
+	rm -f "$(USER_PREFIX)/lib/cantrip/linux.sh" "$(USER_PREFIX)/lib/cantrip/cantrip-theme-render" $(addprefix "$(USER_PREFIX)/share/licenses/cantrip/",$(LICENSE_FILES))
+	rm -f $(addprefix "$(USER_PREFIX)/share/cantrip/overlay/",$(notdir $(OVERLAY_FILES))) $(addprefix "$(USER_PREFIX)/lib/cantrip/",$(ASR_FILES)) $(addprefix "$(USER_PREFIX)/share/cantrip/",$(PLUGIN_FILES))
 	@rmdir "$(USER_PREFIX)/share/cantrip/overlay" "$(USER_PREFIX)/share/cantrip/omarchy-plugin" "$(USER_PREFIX)/share/cantrip/local-asr" "$(USER_PREFIX)/share/cantrip" "$(USER_PREFIX)/lib/cantrip/local-asr" "$(USER_PREFIX)/lib/cantrip" "$(USER_PREFIX)/share/licenses/cantrip" 2>/dev/null || true
 	@printf '%s\n' \
 		'Retained: ~/.config/cantrip, recordings under $${XDG_STATE_HOME:-$$HOME/.local/state}/cantrip, and the uv/Hugging Face caches (normally ~/.cache/uv and ~/.cache/huggingface).' \

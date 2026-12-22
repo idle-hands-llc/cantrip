@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -19,6 +21,7 @@ import (
 	"github.com/idle-hands-llc/cantrip/internal/config"
 	"github.com/idle-hands-llc/cantrip/internal/daemon"
 	"github.com/idle-hands-llc/cantrip/internal/overlay"
+	"github.com/idle-hands-llc/cantrip/internal/setup"
 	"github.com/idle-hands-llc/cantrip/internal/themes"
 )
 
@@ -57,12 +60,24 @@ func TestThemeAuthorCommands(t *testing.T) {
 	if got := must("theme", "spec"); got != themes.Spec() {
 		t.Fatal("theme spec differs from the embedded guide")
 	}
-	if _, err := os.Stat(sources); !os.IsNotExist(err) {
-		t.Fatal("theme spec created the source directory")
+	must("theme", "list", "--json")
+	mustFail("running daemon", "theme", "dev", "trace", "--sim", "--target", "monitor")
+	mustFail("no such file", "theme", "check", filepath.Join(sources, "trace.frag"))
+	assertMissing(t, sources)
+	kitSpec := filepath.Join(sources, "cantrip", "spec.md")
+	assertKit := func() {
+		t.Helper()
+		if got, err := os.ReadFile(kitSpec); err != nil || string(got) != themes.Spec() {
+			t.Fatalf("managed spec does not match theme spec: %v", err)
+		}
+		if err := os.Remove(kitSpec); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if out := must("theme", "path"); strings.TrimSpace(out) != sources {
 		t.Fatalf("theme path = %q", out)
 	}
+	assertKit()
 	guide := filepath.Join(sources, "README.md")
 	data, err := os.ReadFile(guide)
 	if err != nil || string(data) != themes.Spec() {
@@ -72,9 +87,15 @@ func TestThemeAuthorCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	must("theme", "new", "trace")
+	assertKit()
 	must("theme", "fork", "horizon", "art")
+	assertKit()
 	must("theme", "fork", "custom/art", "copy")
+	assertKit()
 	mustFail("exists", "theme", "new", "trace")
+	if err := os.Remove(kitSpec); err != nil {
+		t.Fatal(err)
+	}
 	data, err = os.ReadFile(guide)
 	if err != nil || string(data) != "author notes" {
 		t.Fatalf("author notes overwritten: %v, %s", err, data)
@@ -93,8 +114,28 @@ func TestThemeAuthorCommands(t *testing.T) {
 		}
 	}
 	mustFail("theme dev", "demo", "--style", "custom/trace")
-
+	must("theme", "spec")
 	mustFail("running daemon", "theme", "dev", "trace", "--sim", "--target", "monitor")
+	assertMissing(t, kitSpec)
+
+	kit := filepath.Dir(kitSpec)
+	if err := os.Rename(kit, kit+"-saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(kit, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, kitSpec, "personal spec", 0600)
+	for _, args := range [][]string{{"theme", "path"}, {"theme", "new", "after-collision"}, {"theme", "fork", "horizon", "another-fork"}} {
+		stdout, stderr, err := run(args...)
+		if err != nil || stdout == "" || !strings.Contains(stderr, "move") || !strings.Contains(stderr, "cantrip theme path") {
+			t.Fatalf("%v: expected a usable command and retry warning, got stdout=%q stderr=%q err=%v", args, stdout, stderr, err)
+		}
+	}
+	data, err = os.ReadFile(kitSpec)
+	if err != nil || string(data) != "personal spec" {
+		t.Fatalf("kit conflict was overwritten: %v, %s", err, data)
+	}
 }
 
 func TestThemeListPreservesBuiltinsWhenCustomDiscoveryFails(t *testing.T) {
@@ -142,6 +183,113 @@ func TestThemeListPreservesBuiltinsWhenCustomDiscoveryFails(t *testing.T) {
 	}
 }
 
+func TestThemeCatalogReportsConfigurationErrors(t *testing.T) {
+	bin := buildTestBin(t)
+	dir := shortPrivateTempDir(t)
+	path := filepath.Join(dir, "config.toml")
+	for _, test := range []struct{ name, contents, style, missing, first, diagnostic string }{
+		{"unrelated validation error", "glow_style = 'orbit'\npaste_mode = 'invalid'\n", "orbit", "", "orbit", "paste_mode"},
+		{"missing custom with validation error", "glow_style = 'custom/trace'\npaste_mode = 'invalid'\n", "custom/trace", "custom/trace", "horizon", "paste_mode"},
+		{"malformed TOML", "glow_style = 'orbit'\n[asr\n", "", "", "horizon", "toml"},
+		{"undecodable TOML", "glow_style = 'orbit'\nsounds = []\n", "", "", "horizon", "sounds"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			writeFile(t, path, test.contents, 0600)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin, "theme", "list", "--json")
+			cmd.Env = []string{"HOME=" + dir, "XDG_RUNTIME_DIR=" + dir, "CANTRIP_CONFIG=" + path}
+			out, err := cmd.Output()
+			var got themeCatalog
+			if err != nil || json.Unmarshal(out, &got) != nil {
+				t.Fatalf("catalog: %v, %s", err, out)
+			}
+			if got.ConfiguredStyle != test.style || got.MissingConfiguredStyle != test.missing ||
+				len(got.ShortList) == 0 || got.ShortList[0] != test.first || !strings.Contains(got.ConfigurationError, test.diagnostic) {
+				t.Fatalf("configured=%q missing=%q shortlist=%v diagnostic=%q", got.ConfiguredStyle, got.MissingConfiguredStyle, got.ShortList, got.ConfigurationError)
+			}
+		})
+	}
+}
+
+func TestThemeCatalogSeparatesIdleDaemonDiagnosticFromCurrentRevision(t *testing.T) {
+	bin := buildTestBin(t)
+	dir := shortPrivateTempDir(t)
+	sock := filepath.Join(dir, "d.sock")
+	sources, cache := filepath.Join(dir, "source"), filepath.Join(dir, "cache", "cantrip", "themes")
+	if err := os.Mkdir(sources, 0700); err != nil {
+		t.Fatal(err)
+	}
+	store := themes.Store{Sources: sources, Cache: cache}
+	path, err := store.WriteSource("trace", []byte("broken source"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(dir, "config.toml")
+	writeFile(t, cfg, `glow_style = "custom/trace"`, 0600)
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.AcceptUnix()
+			if err != nil {
+				return
+			}
+			_ = conn.SetDeadline(time.Now().Add(time.Second))
+			var req struct{ Command string }
+			if json.NewDecoder(conn).Decode(&req) == nil {
+				res := daemon.Response{Error: "reload refused"}
+				if req.Command == "theme_roots" {
+					roots := localThemeRoots(store)
+					res = daemon.Response{OK: true, ThemeRoots: &roots, State: &daemon.StateSnapshot{
+						Phase: "idle", ThemeStyle: "custom/trace", ThemeStatus: "failed", ThemeError: "old fragment error",
+					}}
+				}
+				_ = json.NewEncoder(conn).Encode(res)
+			}
+			_ = conn.Close()
+		}
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	command := func(args ...string) *exec.Cmd {
+		c := exec.CommandContext(ctx, bin, args...)
+		c.Env = []string{"HOME=" + dir, "PATH=" + dir, "XDG_RUNTIME_DIR=" + dir, "XDG_STATE_HOME=" + dir,
+			"XDG_CACHE_HOME=" + filepath.Join(dir, "cache"), "CANTRIP_CONFIG=" + cfg, "CANTRIP_SOCK=" + sock,
+			"CANTRIP_HYPR_LUA=" + filepath.Join(dir, "hypr.lua"), "CANTRIP_THEMES_DIR=" + sources,
+			"CANTRIP_HOST_SOCK=" + filepath.Join(dir, "host.sock")}
+		return c
+	}
+	catalog := func() themeCatalog {
+		t.Helper()
+		out, err := command("theme", "list", "--json").Output()
+		var got themeCatalog
+		if err != nil || json.Unmarshal(out, &got) != nil || len(got.CustomStyles) != 1 {
+			t.Fatalf("catalog: %v, %s", err, out)
+		}
+		return got
+	}
+	before := catalog().CustomStyles[0]
+	writeFile(t, path, string(themes.StarterSource()), 0600)
+	after := catalog().CustomStyles[0]
+	if before.Thumbnail.Revision == after.Thumbnail.Revision || after.Thumbnail.Status != "unchecked" || after.Thumbnail.Diagnostic != "" ||
+		after.RunningSession == nil || after.RunningSession.Error != "old fragment error" || after.Error != after.RunningSession.Error {
+		t.Fatalf("current revision has stale diagnostics or lost old metadata: %+v", after)
+	}
+	out, err := command("config", "set", "glow_style", "orbit", "--json").Output()
+	var selection themeSelectionResult
+	if err == nil || json.Unmarshal(out, &selection) != nil || !selection.Saved || selection.Reloaded || selection.Error == "" {
+		t.Fatalf("saved-but-not-reloaded response: %v, %s", err, out)
+	}
+	writeFile(t, cfg, `glow_style = "custom/trace"`, 0600)
+	if got := catalog().ShortList; len(got) < 2 || got[0] != "custom/trace" || got[1] != "orbit" {
+		t.Fatalf("reload failure lost persisted MRU: %v", got)
+	}
+}
+
 func TestThemeCommandsRefuseDaemonRootMismatch(t *testing.T) {
 	bin := buildTestBin(t)
 	for _, scenario := range []string{"shell-only source", "daemon-only source", "Finder cache"} {
@@ -182,13 +330,183 @@ func TestThemeCommandsRefuseDaemonRootMismatch(t *testing.T) {
 	}
 }
 
+// The child blocks only the refresh worker, not the daemon or its environment.
+func TestServeBlockedThemeAuthorKitProcess(t *testing.T) {
+	if os.Args[len(os.Args)-1] != "block-author-kit" {
+		return
+	}
+	runServe(func(store themes.Store) {
+		fmt.Fprintln(os.Stderr, "fixture author kit refresh blocked")
+		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+			fmt.Fprintln(os.Stderr, "fixture refresh gate:", err)
+			return
+		}
+		refreshThemeAuthorKit(store)
+		fmt.Fprintln(os.Stderr, "fixture author kit refresh finished")
+	})
+}
+
+func TestServeRefreshesThemeAuthorKitWithCompletedSetup(t *testing.T) {
+	bin := buildTestBin(t)
+	for _, name := range []string{"upgrade", "collision"} {
+		t.Run(name, func(t *testing.T) {
+			dir := shortPrivateTempDir(t)
+			sock := filepath.Join(dir, "d.sock")
+			cfg := filepath.Join(dir, "config.toml")
+			state := filepath.Join(dir, "state")
+			sources := filepath.Join(dir, "themes")
+			kitSpec := filepath.Join(sources, "cantrip", "spec.md")
+			readme := filepath.Join(sources, "README.md")
+			env := []string{"HOME=" + dir, "PATH=" + dir, "XDG_RUNTIME_DIR=" + dir, "XDG_STATE_HOME=" + state,
+				"CANTRIP_SOCK=" + sock, "CANTRIP_CONFIG=" + cfg, "CANTRIP_THEMES_DIR=" + sources,
+				"CANTRIP_HOST_SOCK=" + filepath.Join(dir, "absent-host.sock")}
+			prepareActivatedThemeTestSetup(t, bin, env)
+			assertMissing(t, sources)
+			if err := os.Mkdir(sources, 0700); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, readme, "author notes", 0600)
+			personal := filepath.Join(sources, "personal.frag")
+			writeFile(t, personal, "personal shader", 0600)
+			if name == "collision" {
+				if err := os.Mkdir(filepath.Dir(kitSpec), 0700); err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, kitSpec, "personal spec", 0600)
+			}
+			setupRecord := filepath.Join(state, "cantrip", "setup.json")
+			before := make(map[string][]byte)
+			for _, path := range []string{setupRecord, cfg, readme, personal} {
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				before[path] = data
+			}
+			proc := exec.Command(bin, "serve")
+			var release io.WriteCloser
+			if name == "upgrade" {
+				proc = exec.Command(os.Args[0], "-test.run=^TestServeBlockedThemeAuthorKitProcess$", "--", "block-author-kit")
+				var err error
+				release, err = proc.StdinPipe()
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = release.Close() })
+			}
+			proc.Env = env
+			stderr := startTestDaemonProcess(t, proc, sock, "status")
+			want := themes.Spec()
+			if name == "upgrade" {
+				awaitFixtureFileContains(t, stderr, "fixture author kit refresh blocked")
+				assertMissing(t, kitSpec)
+				if res, err := daemon.SendCommand(sock, "status"); err != nil || !res.OK || res.Phase != "idle" {
+					t.Fatalf("daemon did not answer status while the author kit refresh was blocked: %+v, %v", res, err)
+				}
+				if err := release.Close(); err != nil {
+					t.Fatal(err)
+				}
+				awaitFixtureFileContains(t, stderr, "fixture author kit refresh finished")
+			} else {
+				awaitFixtureFileContains(t, stderr, "cannot refresh theme author kit")
+				want = "personal spec"
+				assertMissing(t, filepath.Join(filepath.Dir(kitSpec), "builtin"))
+			}
+			if got, err := os.ReadFile(kitSpec); err != nil || string(got) != want {
+				t.Fatalf("unexpected managed spec after serve: %v", err)
+			}
+			for path, want := range before {
+				if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+					t.Fatalf("serve changed %s: %v", path, err)
+				}
+			}
+		})
+	}
+}
+
+func prepareActivatedThemeTestSetup(t *testing.T, bin string, env []string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	run := func(args ...string) []byte {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, bin, append([]string{"setup"}, args...)...)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("setup %v: %v\n%s", args, err, out)
+		}
+		return out
+	}
+	status := func() setup.Status {
+		t.Helper()
+		var st setup.Status
+		if err := json.Unmarshal(run("--status", "--json"), &st); err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	run("--prepare")
+	st := status()
+	for _, step := range st.Steps {
+		if st.Outcomes[step.ID] != "" {
+			continue
+		}
+		if runtime.GOOS == "linux" && step.ID == "hypr-lua" {
+			// Generate the setup-owned Lua, but leave the optional include disabled.
+			run("--linux-effect", "lua-install")
+		}
+		outcome := setup.Completed
+		if step.Optional {
+			outcome = setup.Declined
+		}
+		run("--record-step", step.ID, string(outcome))
+	}
+	if runtime.GOOS == "linux" {
+		run("--linux-effect", "activation-verified")
+	}
+	if st := status(); st.Kind != setup.Current || !st.CanRun || st.NextStep != "" || st.ActivationPending {
+		t.Fatalf("expected fully activated setup before serve: %+v", st)
+	}
+}
+
+func awaitFixtureFileContains(t *testing.T, path, want string) {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		data, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(data), want) {
+			return
+		}
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("fixture did not produce the expected contents in %s", path)
+		}
+	}
+}
+
 func startTestDaemon(t *testing.T, bin, sock string, env []string, readinessRPC string) {
 	t.Helper()
 	prepareTestSetup(t, bin, env)
+	startPreparedTestDaemon(t, bin, sock, env, readinessRPC)
+}
+
+func startPreparedTestDaemon(t *testing.T, bin, sock string, env []string, readinessRPC string) {
+	t.Helper()
 	proc := exec.Command(bin, "serve")
 	proc.Env = env
-	var stderr bytes.Buffer
-	proc.Stderr = &stderr
+	startTestDaemonProcess(t, proc, sock, readinessRPC)
+}
+
+func startTestDaemonProcess(t *testing.T, proc *exec.Cmd, sock, readinessRPC string) string {
+	t.Helper()
+	stderr, err := os.CreateTemp(t.TempDir(), "daemon-stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stderr.Close()
+	proc.Stderr = stderr
 	if err := proc.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -197,8 +515,10 @@ func startTestDaemon(t *testing.T, bin, sock string, env []string, readinessRPC 
 	t.Cleanup(func() {
 		_ = proc.Process.Kill()
 		<-done
-		if t.Failed() && stderr.Len() != 0 {
-			t.Logf("fixture daemon stderr: %s", &stderr)
+		if t.Failed() {
+			if data, err := os.ReadFile(stderr.Name()); err == nil && len(data) != 0 {
+				t.Logf("fixture daemon stderr: %s", data)
+			}
 		}
 	})
 	// Cold executable scans can delay the first launch on macOS.
@@ -209,7 +529,7 @@ func startTestDaemon(t *testing.T, bin, sock string, env []string, readinessRPC 
 		default:
 		}
 		if res, err := daemon.SendCommand(sock, readinessRPC); err == nil && res.OK {
-			return
+			return stderr.Name()
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("fixture daemon did not become ready")
@@ -230,6 +550,11 @@ func TestThemeDevCLIUsesFixtureOverlayUntilInterrupted(t *testing.T) {
 	env := []string{"HOME=" + dir, "PATH=" + dir, "XDG_RUNTIME_DIR=" + dir,
 		"CANTRIP_SOCK=" + sock, "CANTRIP_OVERLAY_SOCK=" + overlayPath, "CANTRIP_HOST_SOCK=" + filepath.Join(dir, "absent-host.sock")}
 	startTestDaemon(t, bin, sock, env, "theme_roots")
+	kitSpec := filepath.Join(dir, ".config", "cantrip", "themes", "cantrip", "spec.md")
+	awaitFixtureFileContains(t, kitSpec, themes.Spec())
+	if err := os.Remove(kitSpec); err != nil {
+		t.Fatal(err)
+	}
 	frames := make(chan overlay.Message, 8)
 	idleFrames := make(chan overlay.Message, 1)
 	overlayDone := make(chan struct{})
@@ -318,6 +643,7 @@ waiting:
 	waitFrame(idleFrames, func(frame overlay.Message) bool {
 		return frame.Instant && frame.Session == preview.Session
 	})
+	assertMissing(t, kitSpec)
 }
 
 func TestThemeDevCLIReportsLiveCaptureEOF(t *testing.T) {
@@ -384,16 +710,26 @@ printf compiled > "$1"
 	if out, err := run("theme", "new", "trace"); err != nil {
 		t.Fatalf("new: %v: %s", err, out)
 	}
+	kitSpec := filepath.Join(sources, "cantrip", "spec.md")
+	if err := os.Remove(kitSpec); err != nil {
+		t.Fatal(err)
+	}
 	for _, input := range []string{"trace", "custom/trace", filepath.Join(sources, "trace.frag")} {
 		if out, err := run("theme", "check", input); err != nil {
 			t.Fatalf("check %s: %v: %s", input, err, out)
 		}
 	}
+	assertMissing(t, kitSpec)
 	if _, err := os.Stat(cache); !os.IsNotExist(err) {
 		t.Fatal("check populated the selection cache")
 	}
 	if out, err := run("config", "set", "glow_style", "custom/trace"); err != nil || !bytes.Contains(out, []byte("Configured")) {
 		t.Fatalf("offline selection: %v: %s", err, out)
+	}
+	var saved themeSelectionResult
+	if out, err := run("config", "set", "glow_style", "custom/trace", "--json"); err != nil || json.Unmarshal(out, &saved) != nil ||
+		!saved.Saved || saved.Reloaded || saved.ThumbnailRequest == nil || saved.ThumbnailRequest.ID != "custom/trace" {
+		t.Fatalf("offline custom selection proof: %v: %s", err, out)
 	}
 	before, err := os.ReadFile(cfg)
 	if err != nil {
@@ -405,5 +741,10 @@ printf compiled > "$1"
 	after, err := os.ReadFile(cfg)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("failed selection changed config: %v", err)
+	}
+	writeFile(t, filepath.Join(sources, "trace.frag"), string(themes.StarterSource())+"\n// edited after save", 0600)
+	var thumb themes.ThumbnailResult
+	if out, err := run("theme", "thumbnail", "custom/trace", "--revision", saved.ThumbnailRequest.Revision, "--allow-custom"); err != nil || json.Unmarshal(out, &thumb) != nil || thumb.Status != "obsolete" || thumb.Path != "" {
+		t.Fatalf("selection consent followed the edited source: %v: %s", err, out)
 	}
 }

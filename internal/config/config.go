@@ -487,15 +487,17 @@ func ensureFile(path, template string, beforeCreate func() error) error {
 	return nil
 }
 
+// Load uses defaults when the file is absent and returns the decoded configuration
+// on validation errors. It returns no partial configuration on read or decode errors.
 func Load(path string) (Config, error) {
 	cfg := Default()
 	data, err := os.ReadFile(path)
 	if err == nil {
 		if _, err := toml.Decode(string(data), &cfg); err != nil {
-			return cfg, err
+			return Config{}, err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return cfg, err
+		return Config{}, err
 	}
 	applyEnv(&cfg)
 	return cfg, cfg.Validate()
@@ -697,7 +699,13 @@ func UpdateKey(path, key, value string) error {
 	if _, err := toml.Decode(out, &check); err != nil {
 		return fmt.Errorf("refusing to write invalid TOML: %w", err)
 	}
-	return writeFileSecure(targetPath, []byte(out))
+	if err := writeFileSecure(targetPath, []byte(out)); err != nil {
+		return err
+	}
+	if section == "" && field == "glow_style" {
+		rememberTheme(targetPath, value)
+	}
+	return nil
 }
 
 // writeFileSecure atomically writes data with 0600 permissions, tightening any existing permissive mode.

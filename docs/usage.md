@@ -6,7 +6,9 @@ For the first run, start with the [quick start](../README.md).
 
 Horizon (`horizon`) is the default. The 17 style IDs are `horizon`, `orbit`, `prism`, `opal`, `notch`, `scope`, `lissajous`, `orb`, `spectra`, `sparks`, `northern` (Northern Lights), `tide`, `halftone`, `tesla`, `tally`, `viewfinder`, and `console`.
 
-Choose a flavor in the Omarchy panel or Mac menu bar, or use the CLI. Panel/menu selection can start a live preview, which uses the microphone but does not transcribe or save the preview. On plain Hyprland the CLI is enough:
+The Omarchy panel and Mac menu show up to seven flavors: the current choice if available, recent saved choices, then built-ins. **More…** on Mac or **More glow themes…** on Omarchy opens a separate, scrollable gallery with **Built-in** and **Custom** sections. You can dismiss the menu or panel and keep the gallery open.
+
+Choosing a flavor saves it and can start live preview, which uses the microphone but does not transcribe or save the preview. Closing the last picker stops only a live preview it started, not an independent CLI or development preview. On plain Hyprland the CLI is enough:
 
 ```bash
 cantrip config set glow_style northern
@@ -23,20 +25,28 @@ Use the installed `cantrip` CLI; authoring does not need a source checkout. On L
 
 ```sh
 cantrip theme list                  # or: cantrip theme list --json
-cantrip theme path                  # print the source directory and create its guide
+cantrip theme path                  # print the source directory and refresh the author kit
 cantrip theme fork horizon my-glow   # or: cantrip theme new my-glow
 # Edit my-glow.frag in the source directory.
 cantrip theme check my-glow
+cantrip theme render custom/my-glow --out frame.png
+# Inspect frame.png, then optionally preview edits:
 cantrip theme dev my-glow --sim --target monitor
 # Press Ctrl-C to end preview, then save the choice:
 cantrip config set glow_style custom/my-glow
 ```
 
-`cantrip theme spec` prints the [v1 fragment guide](../internal/themes/spec.md) offline: one local GLSL `vec4 render(Shape s)` returning straight RGBA, with documented fields and helpers but no custom uniforms, includes or native entry points. Use only code you trust; shaders are not sandboxed at draw time. `fork` also accepts an explicit custom ID such as `custom/my-glow`; a fork of Notch copies the artwork, not Mac cutout avoidance. `check` accepts a bare slug, a custom ID or an explicit local `.frag` path, and does not select the theme. Pass the real path to a regular `.frag` file; neither the file nor its parent directories may be symlinks. The pickers list custom IDs in a separate group when available.
+`cantrip theme spec` prints the [v1 fragment guide](../internal/themes/spec.md) offline: one local GLSL `vec4 render(Shape s)` returning straight RGBA, with documented fields and helpers but no custom uniforms, includes or native entry points. Use only code you trust; shaders are not sandboxed at draw time. `fork` also accepts an explicit custom ID such as `custom/my-glow`; a fork of Notch copies the artwork, not Mac cutout avoidance. `check` accepts a bare slug, a custom ID or an explicit local `.frag` path, and does not select the theme. Pass the real path to a regular `.frag` file; neither the file nor its parent directories may be symlinks.
+
+`theme render` takes a built-in ID or `custom/<slug>` and writes one transparent 1440×270 PNG: three 480×270 views from left to right at quiet, conversational and loud levels. Choose a fresh output path; existing files and symlinks are left alone. Rendering uses synthetic input, not a microphone or daemon, opens no window and does not select the theme. Linux needs a shader-capable OpenGL backend; see [overlay diagnostics](../overlay/README.md).
+
+Built-in thumbnails fill in automatically. In the gallery, **Render custom thumbnails** runs local GPU code for the displayed revisions without selecting them. Use it only for sources you trust. An explicit `theme render` or selection can also supply a still for that revision. An edit needs a new explicit action for its thumbnail, not for ordinary live use of a selected theme. You can select a theme without a still.
+
+**Check failed** means Cantrip couldn't read, compile, translate or draw that source. Fix the source or follow the diagnostic and try again. **Renderer unavailable** (or **No renderer** on a compact tile) means it couldn't attempt or finish the draw, for example because a required tool or graphics backend is missing. Restore the dependency and retry; that status is not a verdict on the shader. **Running session** diagnostics describe the live session, not necessarily the file you see now.
 
 `theme dev` watches saves only during that preview. It needs a running daemon and overlay. `--sim` repeats synthetic speech data without the microphone or recognition; omit it for live microphone input. Dictation or disconnect ends development preview; closing an ordinary picker does not. For custom styles use `theme dev` rather than `demo`.
 
-`cantrip paths --json` reports the source root (`themes_dir`: `CANTRIP_THEMES_DIR`, otherwise `$XDG_CONFIG_HOME/cantrip/themes` or `~/.config/cantrip/themes`) and separate derived cache (`themes_cache_dir`: `$XDG_CACHE_HOME/cantrip/themes` or `~/.cache/cantrip/themes`). Drop regular top-level `<slug>.frag` files in `themes_dir` (the source directory printed by `cantrip theme path`) and reopen the picker; slugs are 1–32 lowercase letters, digits or hyphens and start with a letter or digit. Cantrip creates private directories and files and does not overwrite your sources or an existing guide. Updates and uninstall do not remove these directories. Back up your sources, not the rebuildable cache. For a root mismatch, compare paths in the CLI and actual app/service environments. A terminal-only override doesn't change a running service, and the Mac app doesn't import login-shell `CANTRIP_*` overrides.
+`cantrip paths --json` reports the source root (`themes_dir`: `CANTRIP_THEMES_DIR`, otherwise `$XDG_CONFIG_HOME/cantrip/themes` or `~/.config/cantrip/themes`) and separate derived cache (`themes_cache_dir`: `$XDG_CACHE_HOME/cantrip/themes` or `~/.cache/cantrip/themes`). Drop regular top-level `<slug>.frag` files in `themes_dir` (the source directory printed by `cantrip theme path`) and reopen the picker; slugs are 1–32 lowercase letters, digits or hyphens and start with a letter or digit. The generated `cantrip/` subfolder contains `AGENTS.md`, `spec.md` and `builtin/*.frag`. Normal daemon startup and `theme path`, `new` and `fork` refresh these managed files. The examples are not selectable custom themes; edit a top-level copy instead. Cantrip leaves your custom sources, top-level `README.md` and unrelated files alone. If a kit entry conflicts, move it aside and run `cantrip theme path` again. Updates and uninstall do not remove the theme directories. Back up your sources, not the rebuildable cache. For a root mismatch, compare paths in the CLI and actual app/service environments. A terminal-only override doesn't change a running service, and the Mac app doesn't import login-shell `CANTRIP_*` overrides.
 
 `theme check` and `config set` validate the local compilation or translation path, not GPU rendering. A failed preparation leaves the saved choice unchanged. A successfully prepared choice can be saved while the overlay is offline; if reload then fails, the CLI reports that it was saved but not reloaded. `cantrip status --json --no-health` separates configured `state.glow_style`, the overlay request `state.requested_style`, and `state.theme_error` when present. None confirms what drew. A missing or broken theme doesn't block dictation: regular sessions can fall back to Horizon without changing TOML, and a bad source edit can keep the last working development preview. Run `cantrip theme check <id>` to diagnose it.
 
@@ -105,10 +115,12 @@ Retry recognizes the whole saved take, not just the piece that failed. It can us
 
 ## Linux setup and troubleshooting
 
+Run `cantrip setup` in your Hyprland session to see all checks, including the model, units, generated Lua, loaded shortcut, plugin, bar and activation. Select a number or ID to repair that row, `c` to continue unfinished setup, `r` to refresh, or `q` to quit. Select `activation` to finish a pending reload, including after changing a shortcut outside Hyprland. Select `dofile` or `bar` to reconsider either optional change. The checklist reports why a probe is unavailable and what to try next. A declined or not-applicable check does not need a repair.
+
 - **Missing session or permissions:** Run setup from an active Hyprland Lua desktop with a working Wayland socket and user D-Bus/systemd. If the user manager lacks the session variables, run `systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE` in that session and rerun `cantrip setup`. Service tools must also be on the user manager's `PATH`. Login autostart needs a session that activates `graphical-session.target` (for example, a Hyprland UWSM session); otherwise import the session environment after login and start the Cantrip user units if they did not start automatically.
 - **No recording:** Check `pactl get-default-source` and `pactl get-source-mute @DEFAULT_SOURCE@`. Select an actual input rather than a monitor source, and unmute it if needed. Preflight checks connectivity and mute state, not whether speech can be recorded or transcribed.
 - **Model starting or stuck:** Inspect `journalctl --user -u cantrip-asr.service -n 50 --no-pager`. Dependency startup and downloading/loading the model are distinct stages. Let active downloads finish; check network access, free disk space, permissions and port conflicts if progress stops. Only restart a stalled local service while idle, with `systemctl --user restart cantrip-asr.service`, then retry `cantrip setup`. Setup checks the bundled model's service and loopback health, not an actual decode. It does not verify a custom or remote recognizer. For glow or daemon failures, inspect `journalctl --user -u cantrip.service -u cantrip-overlay.service`.
-- **Shortcut missing or conflicting:** In your Hyprland Lua config (usually `~/.config/hypr/hyprland.lua`), add the line below once, after other bindings. If setup prints a different `dofile(...)` path, use that instead. Run `hyprctl reload` and `hyprctl configerrors`, fix any errors, then rerun `cantrip setup`. Use `hyprctl -j binds` to find a duplicate shortcut, then remove the conflicting binding yourself or choose another `hotkey` in `config.toml`. The binding check does not prove that the shortcut works in practice.
+- **Shortcut missing or conflicting:** In your Hyprland Lua config (usually `~/.config/hypr/hyprland.lua`), add the line below once, after other bindings. If setup prints a different `dofile(...)` path, use that instead. Run `hyprctl reload` and `hyprctl configerrors`, fix any errors, then rerun `cantrip setup`. Use `hyprctl -j binds` to find a duplicate shortcut, then remove the conflicting binding yourself or choose another `hotkey` in `config.toml`. The binding check does not prove that the shortcut works in practice. If Cantrip refuses to replace the generated Lua, inspect and move the conflicting entry aside before retrying `hypr-lua`. Keep any personal binding in your own Hyprland config.
 
 ```lua
 dofile(os.getenv("HOME") .. "/.config/cantrip/hypr.lua")
@@ -118,8 +130,12 @@ If the built-in hotkey is disabled (`hotkey = "none"`) or unavailable, bind `can
 
 ## Mac setup and troubleshooting
 
-- **Permission denied or shortcut silent:** In System Settings → Privacy & Security, allow Cantrip under **Microphone** for capture and **Accessibility** for the shortcut and guarded paste, then choose **Retry** in setup. If you switched from a locally signed build to the cask you may have to grant both permissions again. Check the shortcut in the menu and try it in a scratch editor; a **READY** badge does not prove microphone or paste access.
-- **Model not ready:** Wait for download and model loading, then look for **READY**. If setup reports a model error, check connectivity and free disk space and choose **Retry**; open **Setup** in the menu if you dismissed it. Use `cantrip status --no-health` once the daemon is running, and [inspect the daemon's route separately](#verify-the-running-daemons-route).
+Choose **Setup** from the menu or run `cantrip setup` to open the same checklist used on first run. It rechecks the five rows while open without asking for permissions just to inspect them.
+
+- **Microphone or Accessibility:** Use the action on that row to request access or open System Settings. If you switch from a locally signed build to the cask, you may have to grant both permissions again.
+- **Hotkey:** Confirm the binding with **Save Hotkey**. **Saved, waiting for Cantrip to start** means the shortcut isn't verified yet. An enabled event tap is not proof of keystroke delivery; try the shortcut in a scratch editor.
+- **Model:** Choose **Download Model** when it hasn't started. If loading fails, check connectivity and free disk space and choose **Retry Model Load**. Once Cantrip is running, [check the daemon's route separately](#verify-the-running-daemons-route).
+- **Login Item:** If macOS requires approval, use **Open Login Items** to allow Cantrip. Setup passes this row only when the login item is enabled. After approving in System Settings, choose **Save Setup Progress** at the bottom of the checklist when it appears so Cantrip can start.
 
 ## Packaged layout
 
@@ -127,7 +143,7 @@ On Linux, run `make build` (with Qt's `qsb` available), then `make install DESTD
 
 ## Updates and recovery
 
-For packaged installs, update with Homebrew, the release downloads or your Arch package manager as described in the [README](../README.md#upgrade-or-remove). While idle, run `cantrip restart` or reopen the upgraded Mac app. Prefer a forward fix; for later releases you can reinstall the previous matching package if necessary. Back up settings and important recordings privately before any downgrade.
+For packaged installs, update with Homebrew, the release downloads or your Arch package manager as described in the [README](../README.md#upgrade-or-remove). While idle, run `cantrip restart` or reopen the upgraded Mac app. Prefer a forward fix. If a downgrade is necessary, back up config, custom themes and important recordings privately, and reinstall the complete older package or app as a matched set. Don't reset setup to bypass a newer setup record; follow the compatibility notice. If the older release can't use custom IDs, choose `horizon` first and clear any custom `CANTRIP_GLOW_STYLE` override.
 
 ## Source builds
 
@@ -145,7 +161,7 @@ Before downgrading to a version that doesn't recognize custom IDs, run `cantrip 
 
 For either package, while idle run `cantrip setup --remove` **before** uninstalling the package. This clears setup state, not your config or recordings.
 
-- **Linux:** Removal disables the Cantrip user units, unlinks the plugin, and removes the generated Lua file and any bar widget that setup added. Follow the printed `dofile(...)` removal instructions and run `hyprctl reload`. Then run `sudo pacman -R cantrip`; for a source build instead use `make uninstall` from the installing checkout. `uv` and Hugging Face caches (normally under `~/.cache/uv` and `~/.cache/huggingface`) can be shared with other tools. Remove only entries you no longer need.
+- **Linux:** Removal disables verified Cantrip user units and removes only the plugin link, generated Lua and bar widget it can verify it owns. If a Lua conflict blocks removal, inspect the conflicting file, move it aside and rerun `cantrip setup --remove`. An ambiguous Omarchy widget is left in place with a warning; removal still succeeds, and you can remove the widget from the bar by hand without rerunning setup. Follow any printed `dofile(...)` removal instructions and run `hyprctl reload`. Then run `sudo pacman -R cantrip`; for a source build instead use `make uninstall` from the installing checkout. `uv` and Hugging Face caches (normally under `~/.cache/uv` and `~/.cache/huggingface`) can be shared with other tools. Remove only entries you no longer need.
 - **Mac:** Removal unregisters the login item and quits Cantrip. Then run `brew uninstall --cask idle-hands-llc/tap/cantrip`, or move `/Applications/Cantrip.app` to the Trash if you installed the release zip. For a source build, remove `macos/build/Cantrip.app` and remove `~/.local/bin/cantrip` only if it is a symlink into that bundle. You can revoke Microphone and Accessibility in System Settings. FluidAudio manages the model cache under `~/Library/Application Support/FluidAudio/Models`; remove only unneeded model entries. The source-build signing identity is not erased automatically.
 
 ### Erasing private data

@@ -1,0 +1,72 @@
+package config
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"syscall"
+)
+
+const (
+	themeHistoryLimit    = 24
+	maxThemeHistoryBytes = 4 << 10
+)
+
+func themeHistoryPath() string { return filepath.Join(StateDir(), "theme-history.json") }
+
+// ThemeHistory is a best-effort local MRU. The catalog filters unavailable IDs.
+func ThemeHistory() []string {
+	path := themeHistoryPath()
+	if !filepath.IsAbs(path) {
+		return nil
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxThemeHistoryBytes {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxThemeHistoryBytes+1))
+	var ids []string
+	if err != nil || len(data) > maxThemeHistoryBytes || json.Unmarshal(data, &ids) != nil {
+		return nil
+	}
+	var ordered []string
+	for _, id := range ids {
+		if validGlowStyle(id) && !slices.Contains(ordered, id) {
+			ordered = append(ordered, id)
+			if len(ordered) == themeHistoryLimit {
+				break
+			}
+		}
+	}
+	return ordered
+}
+
+// rememberTheme runs after persistence, while the config writer still owns its lock.
+func rememberTheme(configPath, id string) {
+	path := themeHistoryPath()
+	if !filepath.IsAbs(path) {
+		return
+	}
+	// A custom config path can resolve to the state file. Do not relock or overwrite it.
+	if history, err := os.Stat(path); err == nil {
+		if config, err := os.Stat(configPath); err == nil && os.SameFile(config, history) {
+			return
+		}
+	}
+	unlock, err := lockConfigFile(path)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	ids := slices.DeleteFunc(ThemeHistory(), func(old string) bool { return old == id })
+	ids = append([]string{id}, ids...)
+	data, _ := json.Marshal(ids[:min(len(ids), themeHistoryLimit)])
+	_ = writeFileSecure(path, data)
+}

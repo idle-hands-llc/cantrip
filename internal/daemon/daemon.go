@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -63,17 +64,18 @@ type StateSnapshot struct {
 }
 
 type Response struct {
-	OK          bool             `json:"ok"`
-	Phase       string           `json:"phase,omitempty"`
-	Note        string           `json:"note,omitempty"`
-	Skipped     string           `json:"skipped,omitempty"`
-	Canceled    bool             `json:"canceled,omitempty"`
-	DurationSec float64          `json:"duration_sec,omitempty"`
-	Target      *platform.Target `json:"target,omitempty"`
-	Style       string           `json:"style,omitempty"`
-	State       *StateSnapshot   `json:"state,omitempty"`
-	Error       string           `json:"error,omitempty"`
-	ThemeRoots  *ThemeRoots      `json:"theme_roots,omitempty"`
+	OK             bool             `json:"ok"`
+	Phase          string           `json:"phase,omitempty"`
+	Note           string           `json:"note,omitempty"`
+	Skipped        string           `json:"skipped,omitempty"`
+	Canceled       bool             `json:"canceled,omitempty"`
+	DurationSec    float64          `json:"duration_sec,omitempty"`
+	Target         *platform.Target `json:"target,omitempty"`
+	Style          string           `json:"style,omitempty"`
+	State          *StateSnapshot   `json:"state,omitempty"`
+	Error          string           `json:"error,omitempty"`
+	ThemeRoots     *ThemeRoots      `json:"theme_roots,omitempty"`
+	PreviewSession *PreviewSession  `json:"preview_session,omitempty"`
 }
 
 type cleanupSettings struct {
@@ -123,7 +125,7 @@ type Daemon struct {
 	loadConfigFn      func(string) (config.Config, error)
 	syncBindingFn     func(hotkey string) error
 	configStamp       fileStamp // The config file as New read it.
-	startHotkey       string    // The shortcut New loaded, or "" if the config did not load.
+	startHotkey       string    // The shortcut synchronized at startup, or "" on failure.
 	// How often dictation re-reads the focused window; zero means targetPollInterval.
 	targetInterval time.Duration
 
@@ -139,6 +141,7 @@ type Daemon struct {
 	sessionConfigGen uint64
 	cfg              config.Config
 	configErr        string
+	hotkeyErr        string
 	phase            string
 	sessionSeq       uint64
 	capture          audio.CaptureStream
@@ -161,6 +164,7 @@ type Daemon struct {
 	recordingAudio   recordingAudio
 	recordingCleanup cleanupSettings
 	previewOwner     *previewLease
+	previewDaemonID  string // Initialized under mu on first ordinary preview.
 	previewCancel    context.CancelFunc
 	previewOpening   chan struct{}
 	captureCleanup   chan struct{}
@@ -190,10 +194,15 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		}
 		cfg = config.Default()
 	}
-	var startHotkey string
-	if cfgErr == "" {
-		_, _ = platform.SyncBinding(hyprLuaPath, cfg.Hotkey, cliBinPath, false)
-		startHotkey = cfg.Hotkey
+	stateDir := config.StateDir()
+	var startHotkey, hotkeyErr string
+	if cfgErr == "" && runtime.GOOS != "linux" {
+		if _, err := platform.SyncBindingInStateDir(stateDir, hyprLuaPath, cfg.Hotkey, cliBinPath, false); err != nil {
+			hotkeyErr = fmt.Sprintf("hotkey binding is not active: %v", err)
+			fmt.Fprintf(os.Stderr, "[cantrip] %s\n", hotkeyErr)
+		} else {
+			startHotkey = cfg.Hotkey
+		}
 	}
 
 	store := config.ThemeStore()
@@ -216,6 +225,7 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		notifyFn:           platform.Notify,
 		cfg:                cfg,
 		configErr:          cfgErr,
+		hotkeyErr:          hotkeyErr,
 		lastError:          cfgErr,
 		phase:              "idle",
 		style:              cfg.GlowStyle,
@@ -223,7 +233,7 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		startHotkey:        startHotkey,
 	}
 	d.syncBindingFn = func(hotkey string) error {
-		_, err := platform.SyncBinding(hyprLuaPath, hotkey, cliBinPath, true)
+		_, err := platform.SyncBindingInStateDir(stateDir, hyprLuaPath, hotkey, cliBinPath, true)
 		return err
 	}
 	if probe, ok := ov.(interface{ Check(context.Context) error }); ok {
@@ -288,7 +298,7 @@ func (d *Daemon) snapshotUnlocked() StateSnapshot {
 		PostProcessEnabled: d.cfg.PostProcess.Enabled,
 		PostProcessModel:   d.cfg.PostProcess.ResolvedModel(),
 		LastText:           d.lastText,
-		LastError:          d.lastError,
+		LastError:          strings.TrimSpace(d.lastError + " " + d.hotkeyErr),
 		LastLatencyMs:      d.lastLatencyMs,
 		LastASRLatencyMs:   d.lastASRLatencyMs,
 		LastLLMLatencyMs:   d.lastLLMLatencyMs,
@@ -981,6 +991,7 @@ func (d *Daemon) finishTranscription(ctx context.Context, cancel context.CancelF
 	cancelCopy()
 	var deliveryErr string
 	if copyErr != nil {
+		fmt.Fprintf(os.Stderr, "[cantrip] copy recovered text: %v\n", copyErr)
 		deliveryErr = "Could not copy recovered text to the clipboard. " + keptHint
 	} else if err := resolveRecording(retryPath); err != nil {
 		fmt.Fprintf(os.Stderr, "[cantrip] mark retried recording resolved: %v\n", err)
@@ -1093,6 +1104,9 @@ func (d *Daemon) HandleCommand(cmd string) Response {
 	case "reload":
 		return d.reload()
 	default:
+		if args, ok := strings.CutPrefix(cmd, "preview_stop_if "); ok {
+			return d.stopPreviewCommand(args)
+		}
 		return Response{OK: false, Error: fmt.Sprintf("unknown command: %q", cmd)}
 	}
 }
@@ -1120,6 +1134,16 @@ func (d *Daemon) ServeForever() error {
 	ln, err := platform.ListenUnixSecure(d.sockPath)
 	if err != nil {
 		return err
+	}
+
+	// A rejected second daemon must not write generated Lua or reload Hyprland.
+	if runtime.GOOS == "linux" && d.configErr == "" && d.syncBindingFn != nil {
+		if err := d.syncBindingFn(d.cfg.Hotkey); err != nil {
+			d.hotkeyErr = fmt.Sprintf("hotkey binding is not active: %v", err)
+			fmt.Fprintf(os.Stderr, "[cantrip] %s\n", d.hotkeyErr)
+		} else {
+			d.startHotkey = d.cfg.Hotkey
+		}
 	}
 
 	d.mu.Lock()

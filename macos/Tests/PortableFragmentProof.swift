@@ -101,20 +101,9 @@ struct PortableFragmentProof {
     static let width = 128, height = 96
 
     static func render(_ device: MTLDevice, pipeline: MTLRenderPipelineState, clear: MTLClearColor) throws -> [UInt8] {
-        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
-        desc.usage = .renderTarget
-        desc.storageMode = .shared
-        guard let texture = device.makeTexture(descriptor: desc),
-              let commands = device.makeCommandQueue()?.makeCommandBuffer() else { throw Failure("could not allocate render target") }
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = texture
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor = clear
-        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { throw Failure("could not encode render pass") }
-
+        guard let queue = device.makeCommandQueue() else { throw Failure("could not allocate Metal command queue") }
         func color(_ r: Float, _ g: Float, _ b: Float) -> SIMD4<Float> { SIMD4(r/255, g/255, b/255, 1) }
-        var uniforms = GlowUniforms(
+        let uniforms = GlowUniforms(
             opacity: 0.625, time: 1.75, level: 0.5, radius: 4, style: 0, pad0: 0,
             resolution: SIMD2(64, 48), rect: SIMD4(12, 7, 36, 28),
             accent: color(51, 77, 102), secondary: color(153, 51, 26),
@@ -123,16 +112,8 @@ struct PortableFragmentProof {
             w0: SIMD4(-0.8, 0, 0, 0), w1: .zero, w2: .zero, w3: SIMD4(0, 0, 0, -0.4),
             w4: SIMD4(0.8, 0, 0, 0), w5: .zero, w6: .zero, w7: SIMD4(0, 0, 0, 0.6)
         )
-        encoder.setRenderPipelineState(pipeline)
-        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<GlowUniforms>.stride, index: GlowUniforms.fragmentBufferIndex)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-        encoder.endEncoding()
-        commands.commit()
-        commands.waitUntilCompleted()
-        try require(commands.status == .completed, "GPU render failed: \(String(describing: commands.error))")
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        texture.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
-        return bytes
+        return try Array(GlowReadback.draw(queue: queue, pipeline: pipeline, width: width, height: height,
+                                           frames: [uniforms], clear: clear))
     }
 
     static func rgba(_ bytes: [UInt8], x: Int, y: Int) -> [Int] {

@@ -42,11 +42,18 @@ type Store struct {
 }
 
 type CustomTheme struct {
-	ID         string `json:"id"`
-	SourcePath string `json:"source_path"`
+	ID          string   `json:"id"`
+	SourcePath  string   `json:"source_path"`
+	Revision    [32]byte `json:"-"`
+	SourceError error    `json:"-"`
 }
 
-func (s Store) Discover() ([]CustomTheme, error) {
+func (s Store) Discover() ([]CustomTheme, error) { return s.discover(false) }
+
+// DiscoverRevisions adds content identity using the same directory read as discovery.
+func (s Store) DiscoverRevisions() ([]CustomTheme, error) { return s.discover(true) }
+
+func (s Store) discover(revisions bool) ([]CustomTheme, error) {
 	rows := []CustomTheme{}
 	root, err := openStoreRoot(s.Sources, s.Cache, false)
 	if errors.Is(err, os.ErrNotExist) {
@@ -63,7 +70,12 @@ func (s Store) Discover() ([]CustomTheme, error) {
 	for _, entry := range entries {
 		slug, ok := strings.CutSuffix(entry.Name(), ".frag")
 		if ok && ValidSlug(slug) && entry.Type().IsRegular() {
-			rows = append(rows, CustomTheme{ID: "custom/" + slug, SourcePath: filepath.Join(s.Sources, entry.Name())})
+			row := CustomTheme{ID: "custom/" + slug, SourcePath: filepath.Join(s.Sources, entry.Name())}
+			if revisions {
+				source, err := readSourceLeaf(root, entry.Name())
+				row.Revision, row.SourceError = sha256.Sum256(source), err
+			}
+			rows = append(rows, row)
 		}
 	}
 	slices.SortFunc(rows, func(a, b CustomTheme) int { return strings.Compare(a.ID, b.ID) })
@@ -190,7 +202,11 @@ func (s Store) EnsureGuide() error {
 }
 
 func publishNew(root *os.Root, leaf string, data []byte) error {
-	name := ".cantrip-" + rand.Text()
+	return publishThemeFile(root, ".cantrip-", leaf, data, root.Link)
+}
+
+func publishThemeFile(root *os.Root, stagePrefix, leaf string, data []byte, publish func(staged, leaf string) error) error {
+	name := stagePrefix + rand.Text()
 	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
@@ -207,7 +223,7 @@ func publishNew(root *os.Root, leaf string, data []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return root.Link(name, leaf)
+	return publish(name, leaf)
 }
 
 func openRegular(root *os.Root, leaf string) (*os.File, os.FileInfo, error) {
@@ -310,32 +326,40 @@ func openDirectory(path string, create bool) (*os.Root, error) {
 		if name == "" {
 			continue
 		}
-		info, err := root.Lstat(name)
+		child, err := openDirectoryLeaf(root, name)
 		if create && errors.Is(err, os.ErrNotExist) {
 			if err = root.Mkdir(name, 0700); err == nil || errors.Is(err, os.ErrExist) {
-				info, err = root.Lstat(name)
+				child, err = openDirectoryLeaf(root, name)
 			}
 		}
-		if err != nil || !info.IsDir() {
-			root.Close()
-			if err == nil {
-				err = fmt.Errorf("%s is not a directory (symlinks are not allowed)", name)
-			}
-			return nil, err
-		}
-		child, err := root.OpenRoot(name)
 		root.Close()
 		if err != nil {
 			return nil, err
 		}
-		opened, err := child.Stat(".")
-		if err != nil || !os.SameFile(info, opened) {
-			child.Close()
-			return nil, fmt.Errorf("%s changed while opening it", name)
-		}
 		root = child
 	}
 	return root, nil
+}
+
+func openDirectoryLeaf(parent *os.Root, name string) (*os.Root, error) {
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%s is not a directory (symlinks are not allowed)", name)
+	}
+	child, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	opened, openErr := child.Stat(".")
+	current, statErr := parent.Lstat(name)
+	if openErr != nil || statErr != nil || !os.SameFile(info, opened) || !os.SameFile(info, current) {
+		child.Close()
+		return nil, fmt.Errorf("%s changed while opening it", name)
+	}
+	return child, nil
 }
 
 func privateMode(info os.FileInfo, mode os.FileMode) bool {

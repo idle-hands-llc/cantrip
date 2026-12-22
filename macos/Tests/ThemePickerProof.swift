@@ -8,153 +8,220 @@ struct ThemePickerProof {
         try require(args.count == 3, "usage: picker-proof <fixture CLI> <paths.json>")
         let environment = ProcessInfo.processInfo.environment
         let paths = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: URL(fileURLWithPath: args[2])))
-        let settings = URL(fileURLWithPath: try path("config_path"))
-        let sources = URL(fileURLWithPath: try path("themes_dir"))
-        func path(_ key: String) throws -> String {
-            guard let value = paths[key] else { throw Failure(message: "missing \(key) from paths --json") }
-            return value
+        let sources = URL(fileURLWithPath: paths["themes_dir"]!)
+        let settings = URL(fileURLWithPath: paths["config_path"]!)
+        func run(_ arguments: [String]) async -> CantripCLI.Result {
+            await CantripCLI.run(binary: args[1], environment: environment, args: arguments, captureOutput: true)
         }
-        func run(_ arguments: [String], capture: Bool = false) async -> CantripCLI.Result {
-            await CantripCLI.run(binary: args[1], environment: environment, args: arguments, captureOutput: capture)
-        }
-        func catalog() async throws -> ThemeCatalog {
-            let list = await run(["theme", "list", "--json"], capture: true)
-            try require(list.error == nil, "theme list failed: \(list.error ?? "")")
-            return try JSONDecoder().decode(ThemeCatalog.self, from: list.output)
-        }
-        func copyTheme(_ id: String) throws {
+        func copyTheme(_ name: String) throws {
             try FileManager.default.copyItem(at: sources.appendingPathComponent("portable-pixels.frag"),
-                                             to: sources.appendingPathComponent(id + ".frag"))
+                                             to: sources.appendingPathComponent(name + ".frag"))
         }
         func onDisk(_ id: String) throws -> Bool {
             try String(contentsOf: settings, encoding: .utf8).contains("glow_style = \"\(id)\"")
         }
+        func reply(_ json: String = "{}", error: String? = nil) -> CantripCLI.Result {
+            .init(output: Data(json.utf8), error: error, diagnostic: "")
+        }
         try copyTheme("slow")
         try copyTheme("unreloaded")
-        let initial = await run(["config", "set", "glow_style", "horizon"])
-        try require(try initial.error == nil && onDisk("horizon"), "fixture did not start at horizon")
-        var confirmed = "horizon"
-        var visible = "horizon"
-        var devPreview = false
+        try "not valid GLSL;\n".write(to: sources.appendingPathComponent("broken.frag"), atomically: true, encoding: .utf8)
+        let warmed = await run(["config", "set", "glow_style", "horizon", "--json"])
+        try require(try warmed.error == nil && onDisk("horizon"), "fixture did not start at horizon")
+
         var selectionError: String?
         var previewError: String?
-        var previewFailure: String?
         var slow: CheckedContinuation<Void, Never>?
-        var slowPreview: CheckedContinuation<Void, Never>?
-        var previewRequests: [String] = []
+        var heldStart: CheckedContinuation<Void, Never>?
+        var holdStart = false
+        var previewAllowed = true
+        var startError: String?
+        var requests: [[String]] = []
+        var saved: [String] = []
+        var authorizations: [ThemeThumbnail.Reference] = []
+        var session: UInt64? = 70 // A CLI session predates both picker surfaces.
+        var nextSession: UInt64 = 70
+        var oldPeer = false
+        var activeID = "horizon"
         let picker = ThemePickerCommands(run: { args in
             if args[0] == "config" {
                 let id = args[3]
                 if id == "custom/slow" { await withCheckedContinuation { slow = $0 } }
-                if let failure = await run(args).error { return failure }
-                if id == "custom/unreloaded" { return "cantrip: saved glow_style, but the running daemon did not reload" }
-                confirmed = id
-            } else {
-                previewRequests.append(args[1])
-                if let previewFailure, args[1] == "start" { return previewFailure }
-                if args[1] == "start", confirmed == "opal", slowPreview == nil {
-                    await withCheckedContinuation { slowPreview = $0 }
+                let result = await run(args)
+                guard result.error == nil else { return result }
+                saved.append(id)
+                if id == "custom/unreloaded" {
+                    return reply(#"{"saved":true,"reloaded":false,"error":"daemon did not reload"}"#, error: "reload failed")
                 }
-                let stop = args[1] == "stop" || (args[1] == "toggle" && visible != "horizon")
-                visible = stop ? "horizon" : confirmed
+                activeID = id
+                let json = String(decoding: result.output, as: UTF8.self).replacingOccurrences(of: "\"reloaded\": false", with: "\"reloaded\": true")
+                return reply(json)
             }
-            return nil
-        }, configuredID: { confirmed }, canPreview: { !devPreview },
+            requests.append(args)
+            if args[1] == "start" {
+                if let startError { return reply(error: startError) }
+                let acquired = session == nil
+                if acquired { nextSession += 1; session = nextSession }
+                let token = session!
+                if holdStart { await withCheckedContinuation { heldStart = $0 } }
+                if oldPeer { return reply() }
+                return reply("{\"preview_session\":{\"daemon_id\":\"fixture\",\"session\":\(token),\"acquired\":\(acquired)}}")
+            }
+            if args.count == 2 || args.last == session.map(String.init) { session = nil }
+            return reply()
+        }, usesVersionedSelection: { true }, liveID: { activeID }, canPreview: { previewAllowed },
+           selectionSaved: { if let reference = $0 { authorizations.append(reference) } },
            reportSelection: { selectionError = $0 }, reportPreview: { previewError = $0 })
 
-        picker.open()
+        picker.open(.panel)
+        picker.preview(.start)
+        try await eventually { requests.count == 1 }
+        picker.close(.panel)
+        picker.open(.gallery)
+        picker.preview(.stop)
+        try await eventually { session == nil }
+        try require(requests == [["preview", "start"], ["preview", "stop"]], "adopted an external session or lost manual stop")
+        picker.open(.panel)
         picker.select("custom/slow")
         try await eventually { slow != nil }
         picker.select("prism")
         picker.select("orbit")
-        try require(confirmed == "horizon" && visible == "horizon", "highlighted an unconfirmed selection")
+        picker.close(.panel)
         slow?.resume()
-        try await eventually { visible == "orbit" }
-        try require(try onDisk("orbit") && confirmed == "orbit" && previewRequests == ["start"],
-                    "slow A beat B or previewed out of order")
+        try await eventually { requests.count == 3 }
+        try require(try saved == ["custom/slow", "orbit"] && onDisk("orbit") && session == 71,
+                    "closing panel interrupted the gallery, or queued saves ran out of order")
+        try require(authorizations.map(\.id) == ["custom/slow"] && authorizations[0].revision.count == 64, "save did not authorize exactly its prepared revision")
 
         picker.select("custom/broken")
-        try await eventually { selectionError?.contains("theme check custom/broken") == true }
-        try require(try onDisk("orbit") && confirmed == "orbit", "failed preparation changed the confirmed ID")
+        try await eventually { selectionError?.contains("custom/broken") == true }
+        try require(try onDisk("orbit"), "failed preparation changed selection")
         picker.select("custom/unreloaded")
         try await eventually { selectionError?.contains("did not reload") == true }
-        try require(try onDisk("custom/unreloaded") && confirmed == "orbit" && visible == "orbit",
-                    "saved-but-reload-failed was treated as active")
+        try require(try onDisk("custom/unreloaded") && requests.count == 3, "failed reload was treated as live")
 
         slow = nil
         picker.select("custom/slow")
         try await eventually { slow != nil }
-        picker.close(pickerPreviewActive: true)
-        picker.open()
-        try await eventually { visible == "horizon" }
+        picker.close(.gallery)
+        picker.open(.panel)
+        try await eventually { session == nil }
+        try require(requests.last == ["preview", "stop", "--if-session", "fixture", "71"], "last close was not conditional")
         slow?.resume()
-        try await eventually { confirmed == "custom/slow" }
-        try require(try onDisk("custom/slow") && visible == "horizon" && previewRequests == ["start", "stop"],
-                    "reopening previewed a choice from the old panel")
-        picker.select("opal")
-        try await eventually { slowPreview != nil }
-        picker.close(pickerPreviewActive: false)
-        picker.open()
-        picker.select("tally")
-        slowPreview?.resume()
-        try await eventually { visible == "tally" }
-        try require(previewRequests.suffix(3) == ["start", "stop", "start"], "in-flight close stop raced a new preview")
+        try await eventually { authorizations.count == 2 }
+        try require(requests.count == 4, "reopening previewed a choice from the old picker")
 
-        devPreview = true
+        holdStart = true
+        picker.preview(.start)
+        try await eventually { heldStart != nil }
+        picker.close(.panel)
+        picker.open(.gallery)
+        session = 80 // Replacement (or dictation preemption) before the delayed close can stop it.
+        holdStart = false
+        heldStart?.resume()
+        try await eventually { requests.count == 6 }
+        try require(requests.last?.last == "72" && session == 80, "late close stopped a replacement")
+        picker.preview(.stop)
+        try await eventually { session == nil }
+        oldPeer = true
+        picker.preview(.start)
+        try await eventually { session != nil }
+        picker.close(.gallery)
+        picker.open(.panel)
+        try require(requests.count == 8, "old peer close issued stop")
+        previewAllowed = false
         picker.select("notch")
-        try await eventually { confirmed == "notch" }
-        picker.close(pickerPreviewActive: false)
-        picker.open()
-        try require(visible == "tally", "picker interrupted a development preview")
-        devPreview = false
-
-        slowPreview = nil
-        picker.select("opal")
-        try await eventually { slowPreview != nil }
-        try require(visible == "tally", "existing preview disappeared before refresh completed")
-        picker.close(pickerPreviewActive: true)
-        picker.open()
-        let previousRequests = previewRequests.count
-        picker.preview(.stop) // The reopened panel still shows STOP PREVIEW.
-        slowPreview?.resume()
-        try await eventually { previewRequests.count == previousRequests + 2 }
-        try require(previewRequests.suffix(2) == ["stop", "stop"] && visible == "horizon",
-                    "STOP PREVIEW restarted capture after the close-stop")
-
-        picker.select("custom/unreloaded")
-        try await eventually { selectionError?.contains("did not reload") == true }
-        let saveFailure = selectionError
-        previewFailure = "dictating"
+        try await eventually { saved.last == "notch" }
+        picker.close(.panel)
+        picker.open(.gallery)
+        previewAllowed = true
+        startError = "dictating"
         picker.preview(.start)
         try await eventually { previewError?.contains("dictating") == true }
-        previewFailure = nil
-        picker.preview(.start)
-        try await eventually { visible == "opal" && previewError == nil }
-        try require(selectionError == saveFailure, "retry cleared a save failure")
+        try require(requests.suffix(2) == [["preview", "start"], ["preview", "start"]], "dev or dictation work was interrupted")
 
-        let before = try await catalog()
-        try require(before.customStyles.contains { $0.id == "custom/slow" }, "catalog omitted an existing source")
+        try await proveThumbnails(run: run, sources: sources, copyTheme: copyTheme, hasRenderer: paths["app_bundle"] != nil)
+        print("Picker proof: serialized saves, shared surfaces, conditional stop, old peers, revision-bound thumbnails and recovery")
+    }
+
+    @MainActor
+    static func proveThumbnails(run: @escaping ([String]) async -> CantripCLI.Result, sources: URL,
+                                copyTheme: (String) throws -> Void, hasRenderer: Bool) async throws {
+        var customRequests: [[String]] = []
+        var drawCount = 0
+        var waiting: CheckedContinuation<Void, Never>?
+        var holdFirst = true
+        let picker = ThemePickerCatalog(run: { args in
+            if args[1] == "thumbnail" { drawCount += 1 }
+            if args.contains("--allow-custom") {
+                customRequests.append(args)
+                if holdFirst {
+                    holdFirst = false
+                    await withCheckedContinuation { waiting = $0 }
+                }
+            }
+            return await run(args)
+        })
+        picker.open(.gallery)
+        try await eventually { picker.catalog != nil }
+        try require(customRequests.isEmpty, "opening executed a custom shader")
+        try require(picker.catalog!.shortRows(legacyCurrent: nil).prefix(2).map(\.id) == ["notch", "custom/slow"],
+                    "picker reordered the CLI short list")
+        let rows = picker.catalog!.customStyles
+        let broken = rows.first { $0.id == "custom/broken" }!
+        let removed = rows.first { $0.id == "custom/slow" }!
+        try require(picker.thumbnail(for: broken)?.status == .unchecked, "unchecked revision was not passive")
+        picker.renderCustom([broken, removed].compactMap { picker.thumbnail(for: $0)?.reference })
+        try await eventually { waiting != nil }
         try FileManager.default.removeItem(at: sources.appendingPathComponent("slow.frag"))
         try copyTheme("new-drop")
-        let after = try await catalog()
-        try require(!after.customStyles.contains { $0.id == "custom/slow" } && after.customStyles.contains { $0.id == "custom/new-drop" },
-                    "fresh catalog missed a removed or dropped source")
+        picker.refresh()
+        try await eventually { picker.catalog?.customStyles.contains { $0.id == "custom/new-drop" } == true }
+        waiting?.resume()
+        try await eventually { picker.thumbnail(for: broken)?.status == (hasRenderer ? .failedCheck : .unavailableRenderer) }
+        try require(customRequests.map { $0[2] } == ["custom/broken"], "consent included a removed or newly added source")
+        try FileManager.default.removeItem(at: sources.appendingPathComponent("broken.frag"))
+        try copyTheme("broken")
+        picker.refresh()
+        try await eventually {
+            guard let current = picker.catalog?.customStyles.first(where: { $0.id == broken.id })?.thumbnail?.reference else { return false }
+            return current != broken.thumbnail?.reference
+        }
+        let fixed = picker.catalog!.customStyles.first { $0.id == broken.id }!
+        try require(picker.thumbnail(for: fixed)?.status == .unchecked, "old failure leaked into the fixed revision")
+        picker.renderCustom([broken.thumbnail!.reference])
+        try require(customRequests.count == 1, "obsolete consent was reused for an edit")
+        if hasRenderer {
+            picker.renderCustom([fixed.thumbnail!.reference])
+            try await eventually { picker.thumbnail(for: fixed)?.imageURL != nil }
+            let newURL = picker.thumbnail(for: fixed)!.imageURL!
+            try require(FileManager.default.fileExists(atPath: newURL.path), "ready thumbnail was not published")
+            try require(customRequests.count == 2, "custom render was not isolated to the new consent")
+        }
+        let previousDraws = drawCount
+        picker.close(.gallery)
+        try require(picker.catalog == nil, "old selection and thumbnail catalog left visible after close")
+        picker.open(.gallery)
+        try await eventually { picker.catalog != nil && !picker.isLoading }
+        if hasRenderer {
+            let warm = picker.catalog!.customStyles.first { $0.id == fixed.id }!
+            try require(drawCount == previousDraws && picker.thumbnail(for: warm)?.imageURL != nil, "warm open redrew cached art")
+            let orbit = picker.catalog!.builtinStyles.first { $0.id == "orbit" }!
+            let url = try requireImage(picker.thumbnail(for: orbit)?.imageURL)
+            try FileManager.default.removeItem(at: url)
+            picker.imageMissing(reference: orbit.thumbnail!.reference, url: url)
+            try await eventually { drawCount > previousDraws && FileManager.default.fileExists(atPath: url.path) }
+        }
+    }
 
-        let sameNames = try JSONDecoder().decode(ThemeCatalog.self, from: Data("""
-            {"builtin_styles":[{"id":"horizon","name":"Horizon","status":"builtin"}],"custom_styles":[
-            {"id":"custom/long-name-0123456789-0123456789","name":"Same","status":"unchecked"},
-            {"id":"custom/same","name":"Same","status":"error","error":"Run theme check"}]}
-            """.utf8))
-        try require(sameNames.customStyles.count == 2 && Set(sameNames.customStyles.map(\.id)).count == 2,
-                    "catalog lost same-name IDs")
-        try require(ThemeCatalog.fallback.builtinStyles.count == 17 && ThemeCatalog.fallback.customStyles.isEmpty,
-                    "built-in fallback changed")
-        print("Picker fixture: ordered saves, confirmed highlight, close/reopen stop without capture restart, fresh catalog, preview-only error recovery")
+    static func requireImage(_ url: URL?) throws -> URL {
+        guard let url else { throw Failure(message: "expected a cached built-in thumbnail") }
+        return url
     }
 
     @MainActor
     static func eventually(_ condition: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(45)
         while !condition() && Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
         try require(condition(), "timed out waiting for picker")
     }

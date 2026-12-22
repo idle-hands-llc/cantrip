@@ -9,18 +9,30 @@ import subprocess
 import sys
 import time
 
+# Valid QSB with SPIR-V only: ShaderEffect loads it, but native OpenGL cannot draw it.
+BACKEND_ONLY_FRAGMENT = '''#version 440
+layout(location = 0) out vec4 color;
+layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; };
+void main() { color = vec4(qt_Opacity); }
+'''
+if sys.argv[1:] == ['--backend-only-fragment']:
+    sys.stdout.write(BACKEND_ONLY_FRAGMENT)
+    sys.exit(0)
+
 home, runtime = Path('/proof-home'), Path('/proof-runtime')
 cache_home = home / 'cache #1'
+config_home, state_home = home / '.config', home / '.local/state'
 prefix = Path('/stage/usr')
-cli = home / '.local/state/cantrip/cli'
+cli = state_home / 'cantrip/cli'
 if (os.environ.get('THEME_PROOF_FIXTURE') != '1'
         or os.environ.get('HOME') != str(home)
         or os.environ.get('XDG_RUNTIME_DIR') != str(runtime)
         or os.environ.get('XDG_CACHE_HOME') != str(cache_home)
-        or os.environ.get('WAYLAND_DISPLAY') != 'wayland-1'
-        or os.environ.get('WAYLAND_SOCKET') or os.environ.get('XDG_CONFIG_HOME')
+        or os.environ.get('XDG_CONFIG_HOME') != str(config_home)
+        or os.environ.get('XDG_STATE_HOME') != str(state_home)
+        or os.environ.get('WAYLAND_DISPLAY') != 'wayland-1' or os.environ.get('WAYLAND_SOCKET')
         or any(key.startswith('CANTRIP') for key in os.environ)
-        or any(path.resolve() != path for path in (home, runtime, cache_home, runtime / 'wayland-1'))):
+        or any(path.resolve() != path for path in (home, runtime, cache_home, config_home, state_home, runtime / 'wayland-1'))):
     sys.exit('theme proof requires disposable fixture roots; run overlay/tests/theme-swap/run.sh')
 
 assert cli.resolve() == prefix / 'bin/cantrip' and not (home / '.local/bin/cantrip').exists()
@@ -30,8 +42,8 @@ assert paths['overlay_dir'] == str(prefix / 'share/cantrip/overlay')
 setup = json.loads(subprocess.check_output([cli, 'status', '--json', '--no-health']))['setup']
 assert setup['outcomes']['config'] == 'completed'
 cache = cache_home / 'cantrip/themes'
-sources = home / '.config/cantrip/themes'
-expected = dict(themes_cache_dir=cache, themes_dir=sources, config_path=home / '.config/cantrip/config.toml',
+sources = config_home / 'cantrip/themes'
+expected = dict(themes_cache_dir=cache, themes_dir=sources, config_path=config_home / 'cantrip/config.toml',
                 daemon_sock=runtime / 'cantrip.sock', overlay_sock=runtime / 'cantrip-overlay.sock')
 if any(paths.get(key) != str(path) or path.resolve() != path for key, path in expected.items()):
     sys.exit('theme proof requires disposable fixture roots; unexpected cantrip path')
@@ -113,12 +125,14 @@ def diagnostic(text, occurrences=1):
 on_red, on_green = (255, 0, 0), (0, 255, 0)
 background = screenshot()
 frame('horizon')
-for _ in range(50):
-    if screenshot() != background:
-        break
+# Only the first frame pays for the cold packaged pipeline and first buffer
+# swap. On a contended software renderer these can outlast the warm-swap budget.
+started = time.monotonic()
+while screenshot() == background:
+    assert time.monotonic() - started < 25, ('packaged horizon did not draw', background,
+                                             (home / 'overlay.log').read_text(errors='replace'))
     time.sleep(0.1)
-else:
-    raise AssertionError('packaged horizon did not draw')
+print(f'packaged horizon first draw after {time.monotonic() - started:.2f}s', flush=True)
 time.sleep(0.6)
 horizon = screenshot()
 frame('custom/pulse', red)
@@ -197,11 +211,7 @@ wait_for('identical failed request is revalidated on reconnect', (0, 0, 255))
 # Deliberately bypass the Go compiler flags: this is valid QSB with SPIR-V
 # but no GLSL backend variant. Qt accepts it before OpenGL rejects it.
 source = home / 'backend-only.frag'
-source.write_text('''#version 440
-layout(location = 0) out vec4 color;
-layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; };
-void main() { color = vec4(qt_Opacity); }
-''')
+source.write_text(BACKEND_ONLY_FRAGMENT)
 no_gl = cache / ('other.' + 'd' * 64 + '.qsb')
 subprocess.run(['/usr/lib64/qt6/bin/qsb', '-o', no_gl, source], check=True)
 no_gl.chmod(0o600)

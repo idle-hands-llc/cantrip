@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -98,6 +99,35 @@ func TestSavedConfigEditsApplyWithoutReloadCommand(t *testing.T) {
 	save("hotkey = 'CTRL + ALT + SPACE'\nglow_style = 'orbit'\n") // Back to the earlier shortcut.
 	if hotkey := receive(t, bound); hotkey != "CTRL + ALT + SPACE" {
 		t.Fatalf("the save after a refused hotkey bound %q", hotkey)
+	}
+}
+
+func TestConfigEditPublishesBindingFailureAndRecovery(t *testing.T) {
+	d := themeTestDaemon(t, &stubOverlay{})
+	dir := t.TempDir()
+	d.configPath, d.statePath = filepath.Join(dir, "config.toml"), filepath.Join(dir, "state.json")
+	const hotkey = "CTRL + RETURN"
+	if err := os.WriteFile(d.configPath, []byte("hotkey = '"+hotkey+"'\n"+testASRDisabledTOML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.notifyFn = func(string, string) {}
+	d.syncBindingFn = func(string) error { return errors.New("shortcut taken") }
+	readState := func() StateSnapshot {
+		t.Helper()
+		var state StateSnapshot
+		data, err := os.ReadFile(d.statePath)
+		if err != nil || json.Unmarshal(data, &state) != nil {
+			t.Fatalf("read state: %v, %s", err, data)
+		}
+		return state
+	}
+	bound := d.applyConfigEdit("CTRL + SPACE")
+	if bound != "" || !strings.Contains(readState().LastError, "shortcut taken") {
+		t.Fatal("binding failure was not published to state.json")
+	}
+	d.syncBindingFn = func(string) error { return nil }
+	if d.applyConfigEdit(bound) != hotkey || readState().LastError != "" {
+		t.Fatal("binding recovery was not published to state.json")
 	}
 }
 

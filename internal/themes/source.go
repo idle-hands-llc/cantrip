@@ -55,13 +55,15 @@ func (e unsupportedDirectiveError) Error() string {
 	return fmt.Sprintf("#%s is not supported in a portable fragment", e.name)
 }
 
+func (e unsupportedDirectiveError) Unwrap() error { return errThemeCheck }
+
 // Assemble wraps one straight-RGBA render(Shape) function in the v1 contract.
 func Assemble(target Target, source []byte) ([]byte, error) {
 	if len(source) > maxSourceBytes {
-		return nil, fmt.Errorf("theme source exceeds %d bytes", maxSourceBytes)
+		return nil, fmt.Errorf("%w: theme source exceeds %d bytes", errThemeCheck, maxSourceBytes)
 	}
 	if !utf8.Valid(source) || bytes.IndexByte(source, 0) >= 0 {
-		return nil, fmt.Errorf("theme source must be UTF-8 GLSL without NUL bytes")
+		return nil, fmt.Errorf("%w: theme source must be UTF-8 GLSL without NUL bytes", errThemeCheck)
 	}
 	source = bytes.ReplaceAll(bytes.ReplaceAll(source, []byte("\r\n"), []byte("\n")), []byte("\r"), []byte("\n"))
 	// Look at preprocessing tokens, not comment text. A theme cannot ask a

@@ -21,6 +21,10 @@ func SyncBinding(string, string, string, bool) (bool, error) {
 	return false, nil
 }
 
+func SyncBindingInStateDir(string, string, string, string, bool) (bool, error) {
+	return false, nil
+}
+
 func notificationCommand(context.Context, string, string) *exec.Cmd { return nil }
 
 func RuntimeDir() string {

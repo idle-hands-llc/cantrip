@@ -3,7 +3,7 @@
 set -eu
 marked() { [[ -e $HOME/$1/.marker ]]; }
 case ${0##*/} in
-  go|qsb|systemctl|systemd-run|pactl|hyprctl|journalctl|curl|cantrip|uname|omarchy|omarchy-shell|omarchy-restart-shell)
+  go|qsb|g++|pkg-config|systemctl|systemd-run|pactl|hyprctl|journalctl|curl|cantrip|uname|omarchy|omarchy-shell|omarchy-restart-shell)
     printf '%s\n' "${0##*/} $*" >>"$HOME/calls" ;;
 esac
 case ${0##*/} in
@@ -21,6 +21,12 @@ case ${0##*/} in
     while [[ $1 != -o ]]; do shift; done
     install -D "$3" "$2"
     ;;
+  pkg-config) [[ $* == '--cflags --libs Qt6Quick Qt6OpenGL' ]] ;;
+  g++)
+    while [[ $1 != -o ]]; do shift; done
+    [[ $3 == overlay/cantrip-theme-render.cpp ]]
+    install -D -m755 "$3" "$2"
+    ;;
   systemctl)
     [[ $1 == --user ]]; shift
     case $1 in
@@ -33,6 +39,9 @@ case ${0##*/} in
           *InvocationID*) if ! marked no-unit-invocation; then echo fake-invocation; fi ;;
           *MainPID*) echo 10 ;;
           *FragmentPath*)
+            if [[ ${!#} == cantrip-overlay.service ]] && marked fail-fragment-once; then
+              rm "$HOME/fail-fragment-once/.marker"; exit 1
+            fi
             path=$HOME/.config/systemd/user/${!#}
             if [[ -L $path ]]; then readlink "$path"; fi
             ;;
@@ -60,7 +69,15 @@ case ${0##*/} in
           *) exit 3 ;;
         esac
         ;;
-      is-enabled) [[ -f $HOME/${!#}.enabled ]] ;;
+      is-enabled)
+        if [[ -f $HOME/${!#}.enabled ]]; then
+          if [[ $* != *--quiet* ]]; then echo enabled; fi
+        else
+          if [[ $* != *--quiet* ]]; then
+            if [[ -L $HOME/.config/systemd/user/${!#} ]]; then echo linked; else echo disabled; fi
+          fi
+          exit 1
+        fi ;;
       disable)
         shift 2
         for unit; do rm -f "$HOME/.config/systemd/user/$unit" "$HOME/$unit.enabled"; done
@@ -122,10 +139,19 @@ case ${0##*/} in
     case $* in
       *monitors*) printf '[{"name":"headless"}]\n' ;;
       reload)
-        if marked desktop-bind; then
-          lua=$(sed -n 's/^dofile("\(.*\)")$/\1/p' "$HOME/.config/hypr/hyprland.lua")
+        if marked fail-reload; then rm -f "$HOME/binding-loaded"; exit 1; fi
+        if marked desktop-bind && ! marked retain-binding; then
+          hypr_config=$HOME/.config/hypr/hyprland.lua
+          if [[ -f $HOME/active-hyprland.lua ]]; then hypr_config=$HOME/active-hyprland.lua; fi
+          if grep -Fxq 'dofile(os.getenv("HOME") .. "/.config/cantrip/hypr.lua")' "$hypr_config"; then
+            lua=$HOME/.config/cantrip/hypr.lua
+          else
+            lua=$(sed -n 's/^dofile("\(.*\)")$/\1/p' "$hypr_config")
+          fi
           if [[ -f $lua ]]; then
             sed -n 's/^local keys, action = "CTRL + \([A-Z]*\)",.*/\1/p' "$lua" >"$HOME/binding-loaded"
+          else
+            : >"$HOME/binding-loaded"
           fi
         fi
         echo ok ;;
@@ -135,8 +161,11 @@ case ${0##*/} in
         if marked hyprland-0.57; then dispatcher='HL.Dispatcher(exec_cmd)'; fi
         if [[ -s $HOME/binding-loaded ]]; then IFS= read -r key < "$HOME/binding-loaded"; fi
         bind='{"modmask":4,"key":"'$key'","keycode":0,"submap":"","description":"Cantrip (toggle)","dispatcher":"'$dispatcher'"}'
-        if marked no-bind || { marked desktop-bind && [[ ! -s $HOME/binding-loaded ]]; }; then echo '[]'
-        elif marked conflict; then printf '[%s,{"modmask":4,"key":"space","keycode":0,"submap":"","description":"Other","dispatcher":"__lua"}]\n' "$bind"
+        if marked no-bind || { marked desktop-bind && [[ ! -s $HOME/binding-loaded ]]; }; then bind=''; fi
+        if marked manual-chord; then
+          manual=$(<"$HOME/manual-chord/.marker")
+          printf '[{"modmask":4,"key":"%s","description":"Other"}%s]\n' "$manual" "${bind:+,$bind}"
+        elif [[ -n $bind ]] && marked conflict; then printf '[%s,{"modmask":4,"key":"space","keycode":0,"submap":"","description":"Other","dispatcher":"__lua"}]\n' "$bind"
         else printf '[%s]\n' "$bind"; fi
         ;;
       *) exit 92 ;;
@@ -160,7 +189,8 @@ case ${0##*/} in
     case $* in
       'bar put idlehands.cantrip')
         if marked bar-put-fails; then echo 'idlehands.cantrip is not a known widget' >&2; exit 1; fi
-        touch "$HOME/bar-widget" ;;
+        touch "$HOME/bar-widget"
+        if marked interrupt-bar; then kill -TERM "$PPID"; fi ;;
       'plugin list --json')
         if [[ -e $HOME/bar-widget ]]; then enabled=true; else enabled=false; fi
         printf '[{"id":"idlehands.cantrip","enabled":%s}]\n' "$enabled" ;;
