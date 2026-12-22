@@ -168,14 +168,14 @@ final class SetupLaunch: ObservableObject {
             if let pendingHotkey {
                 guard HostBridge.sameHotkey(binding, pendingHotkey) else {
                     if overridden {
-                        return .inactive("Cantrip is using \(binding) from CANTRIP_HOTKEY. Remove the override and reopen Cantrip to use the saved hotkey.")
+                        return .inactive("Cantrip is using \(HostBridge.hotkeySymbols(binding)) from CANTRIP_HOTKEY. Remove the override and reopen Cantrip to use the saved hotkey.")
                     }
-                    return .inactive("Cantrip is still using \(binding). Save again to retry the binding.")
+                    return .inactive("Cantrip is still using \(HostBridge.hotkeySymbols(binding)). Save again to retry the binding.")
                 }
                 self.pendingHotkey = nil
             }
             if overridden && !(confirmedHotkey.map { HostBridge.sameHotkey(binding, $0) } ?? false) {
-                return .inactive("CANTRIP_HOTKEY sets the running hotkey to \(binding). Save to confirm this binding, or remove the override and reopen Cantrip.")
+                return .inactive("CANTRIP_HOTKEY sets the running hotkey to \(HostBridge.hotkeySymbols(binding)). Save to confirm this binding, or remove the override and reopen Cantrip.")
             }
             updateHotkeySuggestion(binding)
             return .active(binding)

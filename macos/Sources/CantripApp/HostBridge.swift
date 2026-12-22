@@ -404,6 +404,19 @@ final class HostBridge {
         "F8": 100, "F9": 101, "F10": 109, "F11": 103, "F12": 111,
     ]
 
+    /// Modifiers in the order macOS menus show them.
+    private static let modifierSymbols: [(symbol: String, name: String, flag: CGEventFlags)] = [
+        ("⌃", "CTRL", .maskControl), ("⌥", "OPTION", .maskAlternate), ("⇧", "SHIFT", .maskShift), ("⌘", "CMD", .maskCommand),
+    ]
+
+    /// The shortcut as macOS menus show it, such as ⌃⌥D. Text that does not parse is returned unchanged.
+    static func hotkeySymbols(_ spec: String) -> String {
+        guard let (code, modifiers) = try? parseHotkey(spec) else { return spec }
+        let special: [CGKeyCode: String] = [49: "Space", 36: "↩", 48: "⇥", escapeKeyCode: "⎋"]
+        let key = special[code] ?? keyCodeTable.first { $0.value == code }?.key ?? spec
+        return modifierSymbols.filter { modifiers.contains($0.flag) }.map(\.symbol).joined() + key
+    }
+
     static func sameHotkey(_ lhs: String, _ rhs: String) -> Bool {
         guard let lhs = try? parseHotkey(lhs), let rhs = try? parseHotkey(rhs) else { return false }
         return lhs == rhs
@@ -421,7 +434,8 @@ final class HostBridge {
         var mods: CGEventFlags = []
         var key: CGKeyCode?
 
-        let parts = trimmed.uppercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+        let spelled = modifierSymbols.reduce(trimmed.uppercased()) { $0.replacingOccurrences(of: $1.symbol, with: $1.name + "+") }
+        let parts = spelled.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         for part in parts {
             switch part {
             case "CTRL", "CONTROL": mods.insert(.maskControl)

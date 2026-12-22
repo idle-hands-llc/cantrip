@@ -278,7 +278,7 @@ struct PanelView: View {
     private var panelDetails: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(spacing: 6) {
-                telemetryRow("HOTKEY", value: manager.state.hotkey)
+                telemetryRow("HOTKEY", value: HostBridge.hotkeySymbols(manager.state.hotkey))
                 telemetryRow("ASR", value: asrRouteLabel, accent: manager.asrModeHealthy) { manager.cycleASRMode() }
                 telemetryRow("LAST ASR", value: lastBackendLabel, warn: manager.state.last_asr_fallback)
                 telemetryRow("MODEL", value: manager.state.model.split(separator: "/").last.map(String.init) ?? manager.state.model)

@@ -254,7 +254,7 @@ private struct SetupView: View {
             case .needsConfirmation: return ("Choose a shortcut to start and stop dictation, then save it.", false)
             case .waiting: return ("Saved, waiting for Cantrip to start", false)
             case .inactive(let reason): return (reason, false)
-            case .active(let binding): return ("Event tap enabled for \(binding)", true)
+            case .active(let binding): return ("Listening for \(HostBridge.hotkeySymbols(binding))", true)
             }
         case .model:
             switch setup.model {

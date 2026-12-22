@@ -218,7 +218,7 @@ final class DaemonManager: ObservableObject {
             return .inactive("Allow Accessibility to enable the global hotkey.")
         }
         guard hostBridge.hasEnabledHotkey(state.hotkey, daemonPID: child.processIdentifier) else {
-            return .inactive("The tap for \(state.hotkey) is not enabled. Check Accessibility or save again to retry binding.")
+            return .inactive("The tap for \(HostBridge.hotkeySymbols(state.hotkey)) is not enabled. Check Accessibility or save again to retry binding.")
         }
         let override = cliEnvironment?["CANTRIP_HOTKEY"] ?? ""
         return .enabled(state.hotkey, overridden: !override.isEmpty)
