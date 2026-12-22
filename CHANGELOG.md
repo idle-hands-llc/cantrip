@@ -19,5 +19,6 @@
 ### Glow
 
 - Seventeen voice-reactive styles, with Horizon as the default. The Mac menu and Omarchy panel show a short list with stills that stays in order while you choose; **More…** opens the full Built-in and Custom gallery. Browsing does not execute custom shaders for thumbnails without consent.
+- Choose **None** to dictate without a glow.
 - Use the managed examples under `cantrip theme path` to create, fork, check and preview a local GLSL theme. `cantrip theme render` draws an offscreen PNG at three voice levels without a running daemon.
 - While you dictate, the glow follows the focused window when it moves or when focus changes, so it shows where the text will go.

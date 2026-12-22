@@ -172,6 +172,7 @@ type Daemon struct {
 	themeID          string
 	themeError       string
 	overlayActive    bool
+	glowShown        bool // The overlay was last sent a visible frame.
 	overlayLevel     float64
 	overlayBands     []float64
 	overlayWave      []float64

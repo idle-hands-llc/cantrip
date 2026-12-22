@@ -250,6 +250,8 @@ private struct ThemeFlavorTile: View {
     @ObservedObject var picker: ThemePickerCatalog
     let compact: Bool
 
+    private var isOff: Bool { row.id == ThemeCatalog.noGlow }
+
     private var isCurrent: Bool {
         if let configured = picker.catalog?.configuredStyle {
             return configured == row.id && picker.catalog?.missingConfiguredStyle != row.id
@@ -264,7 +266,7 @@ private struct ThemeFlavorTile: View {
         VStack(alignment: .leading, spacing: 4) {
             Button { manager.selectFlavor(row.id) } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    ThemeStill(thumbnail: thumbnail, picker: picker, height: compact ? 35 : 66)
+                    ThemeStill(thumbnail: thumbnail, picker: picker, height: compact ? 35 : 66, placeholder: isOff ? "circle.slash" : "photo")
                         .overlay(alignment: .topLeading) {
                             if compact, row.id.hasPrefix("custom/") { stillBadge(Text("Custom")) }
                         }
@@ -277,7 +279,7 @@ private struct ThemeFlavorTile: View {
                         Text(row.id).font(.caption)
                             .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                     }
-                    if !hasStill {
+                    if !hasStill, !isOff {
                         Text(status).font(.caption)
                             .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                     }
@@ -288,10 +290,10 @@ private struct ThemeFlavorTile: View {
             }
             .buttonStyle(.bordered)
             .accessibilityLabel(row.id.hasPrefix("custom/") ? "\(row.name), \(row.id)" : row.name)
-            .accessibilityValue(isCurrent ? "Selected, \(status)" : status)
-            .accessibilityHint("Saves the flavor and previews it live when available")
+            .accessibilityValue(isOff ? (isCurrent ? "Selected" : "") : (isCurrent ? "Selected, \(status)" : status))
+            .accessibilityHint(isOff ? "Turns the glow off" : "Saves the flavor and previews it live when available")
             .accessibilityAddTraits(isCurrent ? .isSelected : [])
-            .help(thumbnail?.diagnostic ?? "\(row.name) (\(row.id))")
+            .help(isOff ? "No glow while you dictate" : thumbnail?.diagnostic ?? "\(row.name) (\(row.id))")
             if !compact {
                 if let diagnostic = thumbnail?.diagnostic { Text(diagnostic).textSelection(.enabled) }
                 if let diagnostic = row.runningSession?.error, !diagnostic.isEmpty {
@@ -328,6 +330,7 @@ private struct ThemeStill: View {
     let thumbnail: ThemeThumbnail?
     let picker: ThemePickerCatalog
     let height: CGFloat
+    let placeholder: String
     @State private var loaded: (URL, CGImage)?
 
     var body: some View {
@@ -337,7 +340,7 @@ private struct ThemeStill: View {
             if let loaded, loaded.0 == url {
                 Image(decorative: loaded.1, scale: 1).resizable().scaledToFit()
             } else {
-                Image(systemName: "photo").foregroundStyle(.secondary)
+                Image(systemName: placeholder).foregroundStyle(.secondary)
             }
         }
         .frame(height: height)
@@ -364,7 +367,7 @@ struct ThemePreviewButton: View {
         let action: ThemePickerCommands.PreviewAction = isPreview ? .stop : .start
         let devTitle = manager.state.preview_mode == "synthetic" ? "Simulated dev preview" : "Live dev preview"
         Button(dev ? devTitle : (isPreview ? "Stop preview" : "Live preview")) { manager.preview(action) }
-            .disabled(!running || dev)
+            .disabled(!running || dev || (!isPreview && manager.liveFlavorID == ThemeCatalog.noGlow))
             .help(dev ? "Use Ctrl-C in the dev terminal to stop this preview." : "Test the configured glow with the microphone.")
     }
 }

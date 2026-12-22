@@ -104,7 +104,7 @@ func TestThemeAuthorCommands(t *testing.T) {
 	if err := json.Unmarshal([]byte(must("theme", "list", "--json")), &catalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.BuiltinStyles) != len(config.GlowStyles) || len(catalog.CustomStyles) != 3 {
+	if len(catalog.BuiltinStyles) != len(config.GlowStyles)+1 || len(catalog.CustomStyles) != 3 {
 		t.Fatalf("bad catalog: %+v", catalog)
 	}
 	for i, slug := range []string{"art", "copy", "trace"} {
@@ -164,7 +164,7 @@ func TestThemeListPreservesBuiltinsWhenCustomDiscoveryFails(t *testing.T) {
 			}
 			if format == "json" {
 				var catalog themeCatalog
-				if err := json.Unmarshal(out, &catalog); err != nil || len(catalog.BuiltinStyles) != len(config.GlowStyles) || catalog.CustomStyles == nil || len(catalog.CustomStyles) != 0 {
+				if err := json.Unmarshal(out, &catalog); err != nil || len(catalog.BuiltinStyles) != len(config.GlowStyles)+1 || catalog.CustomStyles == nil || len(catalog.CustomStyles) != 0 {
 					t.Fatalf("unexpected catalog: %+v, %v", catalog, err)
 				}
 				for i, id := range config.GlowStyles {

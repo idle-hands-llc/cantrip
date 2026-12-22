@@ -90,6 +90,8 @@ struct ThemeCatalog: Decodable {
         }
     }
 
+    static let noGlow = "none"
+
     let builtinStyles: [Row]
     let customStyles: [Row]
     let shortList: [String]?

@@ -291,8 +291,9 @@ final class ThemeGalleryTests: XCTestCase {
         let shown = mode == "empty" ? [] : (mode == "failure" ? Array(builtins.prefix(4)) : builtins)
         let custom = mode == "empty" ? [] : (mode == "normal" ? [row("custom/orbit", "Orbit", "ready")] : [broken])
         var shortList = shown.prefix(7).compactMap { $0["id"] as? String }
-        if mode == "normal" { shortList.insert("custom/orbit", at: 2); shortList.removeLast() }
-        var result: [String: Any] = ["builtin_styles": shown, "custom_styles": custom,
+        if mode == "normal" { shortList.insert("custom/orbit", at: 2); shortList.removeLast(); shortList.append("none") }
+        let off = mode == "normal" ? [["id": "none", "name": "None"]] : []
+        var result: [String: Any] = ["builtin_styles": shown + off, "custom_styles": custom,
             "short_list": shortList, "configured_style": mode == "normal" ? "horizon" : ""]
         if mode == "failure" {
             result["configured_style"] = "custom/missing"

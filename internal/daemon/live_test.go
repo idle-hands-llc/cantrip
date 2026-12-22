@@ -217,3 +217,55 @@ func TestDictationGlowFollowsTheFocusedWindow(t *testing.T) {
 	d.mu.Unlock()
 	waitForFrame("on the monitor after glow_target changed", func(m overlay.Message) bool { return m.State == "listening" && m.Monitor == "monitor" })
 }
+
+func TestNoGlowDictatesWithoutShowingTheOverlay(t *testing.T) {
+	ov := &stubOverlay{}
+	d := themeTestDaemon(t, ov)
+	d.cfg.GlowStyle = config.NoGlow
+	r, w := io.Pipe()
+	defer w.Close()
+	d.startCaptureFn = func(int) (audio.CaptureStream, error) { return pipeCaptureStream{r}, nil }
+	if res := d.Start(); !res.OK || res.Phase != "listening" {
+		t.Fatalf("dictation did not start: %+v", res)
+	}
+	d.Cancel()
+	ov.mu.Lock()
+	defer ov.mu.Unlock()
+	for _, m := range ov.events {
+		if m.State != "idle" {
+			t.Fatalf("the glow was shown: %+v", m)
+		}
+	}
+}
+
+func TestChoosingNoGlowStopsPickerPreview(t *testing.T) {
+	ov := &stubOverlay{}
+	d := themeTestDaemon(t, ov)
+	d.configPath = filepath.Join(t.TempDir(), "config.toml")
+	save := func(style string) {
+		t.Helper()
+		if err := os.WriteFile(d.configPath, []byte("glow_style = '"+style+"'\n"+testASRDisabledTOML), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, w := io.Pipe()
+	defer w.Close()
+	d.startCaptureFn = func(int) (audio.CaptureStream, error) { return pipeCaptureStream{r}, nil }
+	save("orbit")
+	if res := d.HandleCommand("preview_start"); !res.OK || res.Phase != "preview" {
+		t.Fatalf("preview did not start: %+v", res)
+	}
+	save(config.NoGlow)
+	if res := d.HandleCommand("reload"); !res.OK || res.State == nil || res.State.Phase != "idle" {
+		t.Fatalf("the microphone stayed on: %+v", res)
+	}
+	d.startCaptureFn = unexpectedTestCapture
+	if res := d.HandleCommand("preview_start"); !res.OK || res.Phase != "idle" {
+		t.Fatalf("a preview started with the glow off: %+v", res)
+	}
+	ov.mu.Lock()
+	defer ov.mu.Unlock()
+	if last := ov.events[len(ov.events)-1]; last.State != "idle" {
+		t.Fatalf("the glow stayed on screen: %+v", last)
+	}
+}

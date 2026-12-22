@@ -9,10 +9,12 @@ Controls.Button {
   property bool compact: false
   property bool keyboardSelected: false
   readonly property bool isCurrent: picker.configuredTheme === modelData.id
+  readonly property bool isOff: modelData.id === "none"
   readonly property bool isCustom: modelData.id.startsWith("custom/")
   readonly property var thumbnail: picker.thumbnailFor(modelData.id)
   readonly property string runningDiagnostic: picker.runningThemeDiagnostics[modelData.id] || ""
   readonly property string thumbnailStatus: {
+    if (isOff) return "No glow"
     switch (thumbnail.status) {
     case "ready": return still.status === Image.Ready ? "" : "Loading still…"
     case "pending": return "Rendering…"

@@ -140,7 +140,7 @@ Panel {
     : configuredTheme === "" ? "No configured theme" : ""
   readonly property string selectionProgress: savingTheme ? "Saving " + (queuedTheme || savingTheme).id + "…" : ""
   readonly property string previewHint: previewOwner === "dev" ? "Developer preview active"
-    : isPickerPreview ? "Live preview · speak to test" : "Select a theme to preview live"
+    : isPickerPreview ? "Live preview · speak to test" : configuredTheme === "none" ? "The glow is off" : "Select a theme to preview live"
   readonly property string runningThemeDiagnostic: themeError ? "Running session: " + themeError : ""
   readonly property bool isActive: phase === "listening" || phase === "transcribing" || phase === "pasting" || phase === "preview"
   readonly property bool isStopped: phase === "stopped"
@@ -676,6 +676,7 @@ Panel {
     } else if (id === "preview") {
       // Act on the displayed state, not the daemon's state when the command runs.
       var action = root.isPickerPreview ? "stop" : "start"
+      if (action === "start" && root.configuredTheme === "none" && !root.queuedTheme && !root.savingTheme) return
       root.previewRevision++
       if (action === "stop") {
         root.queuedPreviewStart = false

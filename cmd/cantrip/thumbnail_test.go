@@ -81,7 +81,7 @@ while [ ! -e "$HOME/release" ]; do /bin/sleep 0.02; done
 	}
 	var cat themeCatalog
 	run(&cat, "theme", "list", "--json")
-	if len(cat.CustomStyles) != 1 || cat.CustomStyles[0].Thumbnail.Status != "unchecked" || !slices.Equal(cat.ShortList, config.GlowStyles[:7]) {
+	if len(cat.CustomStyles) != 1 || cat.CustomStyles[0].Thumbnail.Status != "unchecked" || !slices.Equal(cat.ShortList, append(slices.Clone(config.GlowStyles[:7]), config.NoGlow)) {
 		t.Fatalf("cold catalog: %+v", cat)
 	}
 	custom := cat.CustomStyles[0].Thumbnail

@@ -62,7 +62,7 @@ If insertion is unclear, check the field before pasting again. `cantrip copy` co
 
 ## Choose a glow flavor
 
-The Mac menu and Omarchy panel show up to seven flavors: ones you saved from the gallery, then built-ins. Choosing one does not reorder the list. Choose **More…** on Mac or **More glow themes…** on Omarchy for the full gallery. Built-in stills fill in automatically; render custom thumbnails only for shaders you trust. See [glow flavors and theme authoring](docs/usage.md#visualizations) for preview controls and how to render an offscreen PNG.
+The Mac menu and Omarchy panel show seven flavors, ones you saved from the gallery and then built-ins, followed by **None** for no glow. Choosing one does not reorder the list. Choose **More…** on Mac or **More glow themes…** on Omarchy for the full gallery. Built-in stills fill in automatically; render custom thumbnails only for shaders you trust. See [glow flavors and theme authoring](docs/usage.md#visualizations) for preview controls and how to render an offscreen PNG.
 
 ## Upgrade or remove
 

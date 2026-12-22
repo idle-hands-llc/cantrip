@@ -12,6 +12,7 @@ glow_target = "window"
 # Visualization flavor:
 # "horizon" | "orbit" | "prism" | "opal" | "notch" | "scope" | "lissajous" | "orb"
 # "spectra" | "sparks" | "northern" | "tide" | "halftone" | "tesla" | "tally" | "viewfinder" | "console"
+# "none" turns the glow off.
 # For custom/<slug>, run: cantrip config set glow_style custom/<slug>
 # This checks compilation before saving, not GPU rendering. See cantrip theme --help.
 glow_style = "horizon"

@@ -44,6 +44,7 @@ glow_target = "window"
 # Visualization flavor:
 # "horizon" | "orbit" | "prism" | "opal" | "notch" | "scope" | "lissajous" | "orb"
 # "spectra" | "sparks" | "northern" | "tide" | "halftone" | "tesla" | "tally" | "viewfinder" | "console"
+# "none" turns the glow off.
 # For custom/<slug>, run: cantrip config set glow_style custom/<slug>
 # This checks compilation before saving, not GPU rendering. See cantrip theme --help.
 glow_style = "horizon"
@@ -309,9 +310,12 @@ func DefaultConfigPath() string {
 	return filepath.Join(home, ".config", "cantrip", "config.toml")
 }
 
+// NoGlow turns the glow off. It is a glow_style value, not a shader in GlowStyles.
+const NoGlow = "none"
+
 func validGlowStyle(id string) bool {
 	_, custom := themes.CustomSlug(id)
-	return custom || slices.Contains(GlowStyles, id)
+	return custom || id == NoGlow || slices.Contains(GlowStyles, id)
 }
 
 // ThemeStore resolves source and cache roots in the current process environment.
@@ -575,7 +579,7 @@ func (c Config) Validate() error {
 		return fmt.Errorf("glow_target must be one of %v, got %q", GlowTargets, c.GlowTarget)
 	}
 	if !validGlowStyle(c.GlowStyle) {
-		return fmt.Errorf("glow_style must be one of %v or custom/<slug>, got %q", GlowStyles, c.GlowStyle)
+		return fmt.Errorf("glow_style must be one of %v, none or custom/<slug>, got %q", GlowStyles, c.GlowStyle)
 	}
 	if !slices.Contains(PasteModes, c.PasteMode) {
 		return fmt.Errorf("paste_mode must be one of %v, got %q", PasteModes, c.PasteMode)
@@ -760,7 +764,7 @@ func formatValue(section, field, value string) (string, error) {
 			return string(b), nil
 		case "glow_style":
 			if !validGlowStyle(value) {
-				return "", fmt.Errorf("glow_style must be one of %v or custom/<slug>", GlowStyles)
+				return "", fmt.Errorf("glow_style must be one of %v, none or custom/<slug>", GlowStyles)
 			}
 			b, _ := json.Marshal(value)
 			return string(b), nil

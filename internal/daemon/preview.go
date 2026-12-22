@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/idle-hands-llc/cantrip/internal/audio"
+	"github.com/idle-hands-llc/cantrip/internal/config"
 	"github.com/idle-hands-llc/cantrip/internal/platform"
 )
 
@@ -84,6 +85,12 @@ func (d *Daemon) startPreview(owner *previewLease, style, mode string) Response 
 		return Response{OK: false, Phase: "idle", Canceled: true}
 	}
 	d.loadSessionConfigLocked()
+	if owner == nil && d.cfg.GlowStyle == config.NoGlow {
+		d.mu.Unlock()
+		res := d.StopPreview() // Do not leave the microphone on with nothing to show.
+		res.Note = "the glow is off"
+		return res
+	}
 	if mode == "" {
 		mode = d.cfg.GlowTarget
 	}

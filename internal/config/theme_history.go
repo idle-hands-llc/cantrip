@@ -92,7 +92,7 @@ func rememberTheme(configPath, previous, id string) {
 		return slices.Contains(GlowStyles, id) ||
 			slices.ContainsFunc(custom, func(theme themes.CustomTheme) bool { return theme.ID == id })
 	})
-	if !slices.Contains(ids, id) {
+	if id != NoGlow && !slices.Contains(ids, id) { // None has its own fixed place after the list.
 		ids = append([]string{id}, ids...)
 	}
 	for _, old := range history { // Keep choices that are no longer listed, or whose source is missing.

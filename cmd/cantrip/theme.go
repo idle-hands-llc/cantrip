@@ -185,6 +185,8 @@ func listThemes(store themes.Store, asJSON bool) error {
 		catalog.BuiltinStyles = append(catalog.BuiltinStyles, themeCatalogRow{ID: id, Name: displayThemeName(id), Status: "builtin", Thumbnail: cache.Status(cache.BuiltinThumbnail(id))})
 		available[id] = true
 	}
+	// The off choice has no thumbnail.
+	catalog.BuiltinStyles = append(catalog.BuiltinStyles, themeCatalogRow{ID: config.NoGlow, Name: displayThemeName(config.NoGlow), Status: "builtin"})
 	for _, entry := range rows {
 		slug, _ := themes.CustomSlug(entry.ID)
 		row := themeCatalogRow{ID: entry.ID, Name: displayThemeName(slug), SourcePath: entry.SourcePath, Status: "unchecked"}
@@ -200,7 +202,7 @@ func listThemes(store themes.Store, asJSON bool) error {
 		catalog.CustomStyles = append(catalog.CustomStyles, row)
 		available[entry.ID] = true
 	}
-	catalog.ShortList = config.ShortThemes(cfg.GlowStyle, config.ThemeHistory(), func(id string) bool { return available[id] })
+	catalog.ShortList = append(config.ShortThemes(cfg.GlowStyle, config.ThemeHistory(), func(id string) bool { return available[id] }), config.NoGlow)
 	if _, custom := themes.CustomSlug(cfg.GlowStyle); custom && !available[cfg.GlowStyle] {
 		catalog.MissingConfiguredStyle = cfg.GlowStyle
 	}

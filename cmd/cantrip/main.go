@@ -665,6 +665,10 @@ func runDemo(args []string) {
 		fmt.Fprintf(os.Stderr, "cantrip: use `cantrip theme dev %s` to preview a custom theme\n", style)
 		os.Exit(1)
 	}
+	if style == config.NoGlow {
+		fmt.Fprintln(os.Stderr, "cantrip: the glow is off; choose one for the demo with --style")
+		os.Exit(1)
+	}
 	if !slices.Contains(config.GlowStyles, style) {
 		fmt.Fprintf(os.Stderr, "cantrip: unknown built-in style %q\n", style)
 		os.Exit(1)

@@ -75,6 +75,10 @@ func (d *Daemon) reload() Response {
 	d.mu.Unlock()
 	d.reloadMu.Unlock()
 	d.writeStateOrdered(gen, snap)
+	if fresh.GlowStyle == config.NoGlow && snap.PreviewOwner == "picker" {
+		d.StopPreview()
+		return d.HandleCommand("status")
+	}
 	if retarget {
 		d.refreshPreviewTarget(fresh.GlowTarget, seq, targetGen)
 		return d.HandleCommand("status")

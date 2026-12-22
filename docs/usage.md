@@ -4,9 +4,9 @@ For the first run, start with the [quick start](../README.md).
 
 ## Visualizations
 
-Horizon (`horizon`) is the default. The 17 style IDs are `horizon`, `orbit`, `prism`, `opal`, `notch`, `scope`, `lissajous`, `orb`, `spectra`, `sparks`, `northern` (Northern Lights), `tide`, `halftone`, `tesla`, `tally`, `viewfinder`, and `console`.
+Horizon (`horizon`) is the default. The 17 style IDs are `horizon`, `orbit`, `prism`, `opal`, `notch`, `scope`, `lissajous`, `orb`, `spectra`, `sparks`, `northern` (Northern Lights), `tide`, `halftone`, `tesla`, `tally`, `viewfinder`, and `console`. Choose **None**, or set `none`, to dictate without a glow; sounds and the menu bar icon still show when Cantrip is listening.
 
-The Omarchy panel and Mac menu show up to seven flavors: your saved choices, then built-ins. A choice that is not listed yet, such as one from the gallery, joins at the front. Choosing a listed flavor does not reorder them. The current choice is always listed if it is available. **More…** on Mac or **More glow themes…** on Omarchy opens a separate, scrollable gallery with **Built-in** and **Custom** sections. You can dismiss the menu or panel and keep the gallery open.
+The Omarchy panel and Mac menu show seven flavors, your saved choices and then built-ins, followed by **None**. A choice that is not listed yet, such as one from the gallery, joins at the front. Choosing a listed flavor does not reorder them. The current choice is always listed if it is available. **More…** on Mac or **More glow themes…** on Omarchy opens a separate, scrollable gallery with **Built-in** and **Custom** sections. You can dismiss the menu or panel and keep the gallery open.
 
 Choosing a flavor saves it and can start live preview, which uses the microphone but does not transcribe or save the preview. Closing the gallery, or the last open picker, stops only a live preview started from a picker, not an independent CLI or development preview. On plain Hyprland the CLI is enough:
 
@@ -155,7 +155,7 @@ If a **Mac swap was interrupted**, quit any running Cantrip and inspect `macos/b
 
 Prefer a forward fix over downgrading to a version with blind insertion or destructive audio recovery. If you must roll back, use a reviewed revision that respects `[asr]`, with the matching CLI, daemon and native components rebuilt together. Back up config and needed WAVs privately first, keep the local signing identity, and recheck routing before retries. Disable cleanup **before** reverting to versions that benchmark (otherwise they can make background metered calls). Never roll back to a version that ignores `[asr]`: it can send speech to an old top-level endpoint even with local mode configured. Before downgrading to failure-only retention, delete or privately move `.wav.saved` files out of the pool; those versions neither retry nor prune them. Do not use old unguarded paste or retry through old defaults as a recovery method.
 
-Before downgrading to a version that doesn't recognize custom IDs, run `cantrip config set glow_style horizon` with the current CLI. Clear any custom `CANTRIP_GLOW_STYLE` override in the launch environment (and in shells that run the CLI) before starting the older version; saving Horizon alone doesn't clear an override. Keep the matching CLI, daemon and overlay together. Your theme sources are left untouched.
+Before downgrading to a version that doesn't recognize custom IDs or `none`, run `cantrip config set glow_style horizon` with the current CLI. Clear any custom `CANTRIP_GLOW_STYLE` override in the launch environment (and in shells that run the CLI) before starting the older version; saving Horizon alone doesn't clear an override. Keep the matching CLI, daemon and overlay together. Your theme sources are left untouched.
 
 ## Uninstall
 
