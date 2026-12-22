@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -194,14 +193,6 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		cfg = config.Default()
 	}
 	stateDir := config.StateDir()
-	var hotkeyErr string
-	if cfgErr == "" && runtime.GOOS != "linux" {
-		if _, err := platform.SyncBindingInStateDir(stateDir, hyprLuaPath, cfg.Hotkey, cliBinPath, false); err != nil {
-			hotkeyErr = fmt.Sprintf("hotkey binding is not active: %v", err)
-			fmt.Fprintf(os.Stderr, "[cantrip] %s\n", hotkeyErr)
-		}
-	}
-
 	store := config.ThemeStore()
 	d := &Daemon{
 		themeStore:         store,
@@ -222,7 +213,6 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		notifyFn:           platform.Notify,
 		cfg:                cfg,
 		configErr:          cfgErr,
-		hotkeyErr:          hotkeyErr,
 		lastError:          cfgErr,
 		phase:              "idle",
 		style:              cfg.GlowStyle,
@@ -1132,8 +1122,8 @@ func (d *Daemon) ServeForever() error {
 		return err
 	}
 
-	// A rejected second daemon must not write generated Lua or reload Hyprland.
-	if runtime.GOOS == "linux" && d.configErr == "" && d.syncBindingFn != nil {
+	// A rejected second daemon must not change the shortcut in Hyprland or the Mac app.
+	if d.configErr == "" && d.syncBindingFn != nil {
 		if err := d.syncBindingFn(d.cfg.Hotkey); err != nil {
 			d.hotkeyErr = fmt.Sprintf("hotkey binding is not active: %v", err)
 			fmt.Fprintf(os.Stderr, "[cantrip] %s\n", d.hotkeyErr)
