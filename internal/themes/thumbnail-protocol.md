@@ -9,7 +9,10 @@ catalog. `discovery_error` describes a custom-directory read failure, if any.
 validation error `configured_style` is still the decoded choice; after a read or
 decode error it is empty, so show the error and no current choice, not a default.
 
-Each row's `thumbnail` and each successful `theme thumbnail` JSON reply use:
+The built-in row `none` turns the glow off. It has no `thumbnail`, cannot be drawn
+or forked, and is always last in `short_list`.
+
+Every other row's `thumbnail` and each successful `theme thumbnail` JSON reply use:
 
 - `version: 1`, `id`, and `revision` (a lowercase SHA-256 hex string; empty if an
   unreadable source could not be fingerprinted). A custom revision fingerprints

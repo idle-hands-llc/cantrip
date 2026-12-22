@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/idle-hands-llc/cantrip/internal/config"
 	"github.com/idle-hands-llc/cantrip/internal/overlay"
 	"github.com/idle-hands-llc/cantrip/internal/themes"
 )
@@ -209,10 +210,20 @@ func (d *Daemon) applyTheme(req *themeRequest, artifact *themes.Artifact, err er
 }
 
 func (d *Daemon) sendFrameLocked(state string, level float64, bands, wave []float64) {
+	d.overlayActive = state != "idle"
+	d.overlayLevel, d.overlayBands, d.overlayWave = level, bands, wave
+	if d.style == config.NoGlow {
+		state = "idle"
+	}
+	shown := state != "idle"
+	if shown && !d.glowShown {
+		d.overlayGen++
+	}
+	d.glowShown = shown
 	msg := overlay.Message{
 		State: state, Level: level, Monitor: d.target.Monitor, Rect: d.target.Rect,
 		Radius: d.target.Radius, Style: d.style, Instant: state == "idle",
-		Bands: bands, Wave: wave, Session: d.sessionSeq,
+		Bands: bands, Wave: wave, Session: d.overlayGen,
 	}
 	if state == "idle" {
 		msg.Style = "horizon"
@@ -220,7 +231,5 @@ func (d *Daemon) sendFrameLocked(state string, level float64, bands, wave []floa
 		msg.Preview, _ = d.previewMetadataLocked()
 		msg.SetShader(d.themeCacheIdentity, d.themeArtifact)
 	}
-	d.overlayActive = state != "idle"
-	d.overlayLevel, d.overlayBands, d.overlayWave = level, bands, wave
 	d.overlay.Send(msg)
 }

@@ -22,7 +22,7 @@ for name in portable-guide portable-pixels; do
     install -m 600 "internal/themes/testdata/$name.frag" "$sources/$name.frag"
     prepare "$name"
 done
-builtins=$("$scratch/cantrip" theme list --json | jq -er '.builtin_styles[].id')
+builtins=$("$scratch/cantrip" theme list --json | jq -er '.builtin_styles[] | select(.thumbnail).id')
 forks=()
 while IFS= read -r id; do
     "$scratch/cantrip" theme fork "$id" "$id"

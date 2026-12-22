@@ -170,6 +170,7 @@ final class DaemonManager: ObservableObject {
     private let hostBridge: HostBridge
     private let localRecognition: ParakeetEngine
 
+    private var accessibilityPrompted = false
     private(set) lazy var setup = SetupLaunch(run: { [weak self] args in
         guard let self else { throw CancellationError() }
         let environment = await self.resolveCLIEnvironment()
@@ -189,8 +190,13 @@ final class DaemonManager: ObservableObject {
         } else {
             Self.openPrivacySettings("Microphone")
         }
-    }, accessibilityStatus: HostBridge.hasAccessibility, requestAccessibility: {
-        if !HostBridge.requestAccessibility() { Self.openPrivacySettings("Accessibility") }
+    }, accessibilityStatus: HostBridge.hasAccessibility, requestAccessibility: { [weak self] in
+        guard let self else { return }
+        // Always ask: it lists Cantrip in System Settings again if the entry was removed. Open Settings
+        // only on a later click, because it would cover the macOS prompt.
+        _ = HostBridge.requestAccessibility()
+        if self.accessibilityPrompted { Self.openPrivacySettings("Accessibility") }
+        self.accessibilityPrompted = true
     }, loginItem: MainAppLoginItem(), tapStatus: { [weak self] in
         self?.setupHotkeyTap() ?? .waiting
     }, startManager: { [weak self] in self?.startAll() })
@@ -212,7 +218,7 @@ final class DaemonManager: ObservableObject {
             return .inactive("Allow Accessibility to enable the global hotkey.")
         }
         guard hostBridge.hasEnabledHotkey(state.hotkey, daemonPID: child.processIdentifier) else {
-            return .inactive("The tap for \(state.hotkey) is not enabled. Check Accessibility or save again to retry binding.")
+            return .inactive("The tap for \(HostBridge.hotkeySymbols(state.hotkey)) is not enabled. Check Accessibility or save again to retry binding.")
         }
         let override = cliEnvironment?["CANTRIP_HOTKEY"] ?? ""
         return .enabled(state.hotkey, overridden: !override.isEmpty)
@@ -589,9 +595,9 @@ final class DaemonManager: ObservableObject {
         }
     }
 
-    func openPanel() {
+    func openPanel(_ surface: ThemePickerSurface = .panel) {
         guard startupSucceeded else { return }
-        openPicker(.panel)
+        openPicker(surface)
         reloadState()
         probeHealth()
     }

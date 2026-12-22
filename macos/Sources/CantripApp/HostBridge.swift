@@ -396,6 +396,7 @@ final class HostBridge {
 
     private static let keyCodeTable: [String: CGKeyCode] = [
         "SPACE": 49, "RETURN": 36, "ENTER": 36, "TAB": 48, "ESCAPE": escapeKeyCode, "ESC": escapeKeyCode,
+        "↩": 36, "⇥": 48, "⎋": escapeKeyCode,
         "A": 0, "S": 1, "D": 2, "F": 3, "H": 4, "G": 5, "Z": 6, "X": 7, "C": 8, "V": 9,
         "B": 11, "Q": 12, "W": 13, "E": 14, "R": 15, "Y": 16, "T": 17, "1": 18, "2": 19,
         "3": 20, "4": 21, "6": 22, "5": 23, "9": 25, "7": 26, "8": 28, "0": 29, "O": 31,
@@ -403,6 +404,19 @@ final class HostBridge {
         "F1": 122, "F2": 120, "F3": 99, "F4": 118, "F5": 96, "F6": 97, "F7": 98,
         "F8": 100, "F9": 101, "F10": 109, "F11": 103, "F12": 111,
     ]
+
+    /// Modifiers in the order macOS menus show them.
+    private static let modifierSymbols: [(symbol: String, name: String, flag: CGEventFlags)] = [
+        ("⌃", "CTRL", .maskControl), ("⌥", "OPTION", .maskAlternate), ("⇧", "SHIFT", .maskShift), ("⌘", "CMD", .maskCommand),
+    ]
+
+    /// The shortcut as macOS menus show it, such as ⌃⌥D. Text that does not parse is returned unchanged.
+    static func hotkeySymbols(_ spec: String) -> String {
+        guard let (code, modifiers) = try? parseHotkey(spec) else { return spec }
+        let special: [CGKeyCode: String] = [49: "Space", 36: "↩", 48: "⇥", escapeKeyCode: "⎋"]
+        let key = special[code] ?? keyCodeTable.first { $0.value == code }?.key ?? spec
+        return modifierSymbols.filter { modifiers.contains($0.flag) }.map(\.symbol).joined() + key
+    }
 
     static func sameHotkey(_ lhs: String, _ rhs: String) -> Bool {
         guard let lhs = try? parseHotkey(lhs), let rhs = try? parseHotkey(rhs) else { return false }
@@ -421,7 +435,8 @@ final class HostBridge {
         var mods: CGEventFlags = []
         var key: CGKeyCode?
 
-        let parts = trimmed.uppercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+        let spelled = modifierSymbols.reduce(trimmed.uppercased()) { $0.replacingOccurrences(of: $1.symbol, with: $1.name + "+") }
+        let parts = spelled.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
         for part in parts {
             switch part {
             case "CTRL", "CONTROL": mods.insert(.maskControl)

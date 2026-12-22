@@ -40,7 +40,12 @@ func TestSavedConfigEditsApplyWithoutReloadCommand(t *testing.T) {
 	d.configPath = filepath.Join(t.TempDir(), "config.toml")
 	save := func(body string) {
 		t.Helper()
-		if err := os.WriteFile(d.configPath, []byte(body+testASRDisabledTOML), 0600); err != nil {
+		// This watcher polls far faster than the real one, so it must never see a half-written file.
+		next := d.configPath + ".next"
+		if err := os.WriteFile(next, []byte(body+testASRDisabledTOML), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(next, d.configPath); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -211,4 +216,97 @@ func TestDictationGlowFollowsTheFocusedWindow(t *testing.T) {
 	d.cfg.GlowTarget = "monitor" // As a reload during dictation would.
 	d.mu.Unlock()
 	waitForFrame("on the monitor after glow_target changed", func(m overlay.Message) bool { return m.State == "listening" && m.Monitor == "monitor" })
+}
+
+func TestNoGlowDictatesWithoutShowingTheOverlay(t *testing.T) {
+	ov := &stubOverlay{}
+	d := themeTestDaemon(t, ov)
+	d.cfg.GlowStyle = config.NoGlow
+	r, w := io.Pipe()
+	defer w.Close()
+	d.startCaptureFn = func(int) (audio.CaptureStream, error) { return pipeCaptureStream{r}, nil }
+	if res := d.Start(); !res.OK || res.Phase != "listening" {
+		t.Fatalf("dictation did not start: %+v", res)
+	}
+	d.Cancel()
+	ov.mu.Lock()
+	defer ov.mu.Unlock()
+	for _, m := range ov.events {
+		if m.State != "idle" {
+			t.Fatalf("the glow was shown: %+v", m)
+		}
+	}
+}
+
+func TestChoosingNoGlowStopsPickerPreview(t *testing.T) {
+	ov := &stubOverlay{}
+	d := themeTestDaemon(t, ov)
+	d.configPath = filepath.Join(t.TempDir(), "config.toml")
+	save := func(style string) {
+		t.Helper()
+		if err := os.WriteFile(d.configPath, []byte("glow_style = '"+style+"'\n"+testASRDisabledTOML), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, w := io.Pipe()
+	defer w.Close()
+	d.startCaptureFn = func(int) (audio.CaptureStream, error) { return pipeCaptureStream{r}, nil }
+	save("orbit")
+	if res := d.HandleCommand("preview_start"); !res.OK || res.Phase != "preview" {
+		t.Fatalf("preview did not start: %+v", res)
+	}
+	save(config.NoGlow)
+	if res := d.HandleCommand("reload"); !res.OK || res.State == nil || res.State.Phase != "idle" {
+		t.Fatalf("the microphone stayed on: %+v", res)
+	}
+	d.startCaptureFn = unexpectedTestCapture
+	if res := d.HandleCommand("preview_start"); !res.OK || res.Phase != "idle" {
+		t.Fatalf("a preview started with the glow off: %+v", res)
+	}
+	ov.mu.Lock()
+	defer ov.mu.Unlock()
+	if last := ov.events[len(ov.events)-1]; last.State != "idle" {
+		t.Fatalf("the glow stayed on screen: %+v", last)
+	}
+}
+
+func TestGlowReturnsAfterNoneDuringOneRecording(t *testing.T) {
+	ov := &stubOverlay{}
+	d := themeTestDaemon(t, ov)
+	d.configPath = filepath.Join(t.TempDir(), "config.toml")
+	choose := func(style string) {
+		t.Helper()
+		if err := os.WriteFile(d.configPath, []byte("glow_style = '"+style+"'\n"+testASRDisabledTOML), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if res := d.HandleCommand("reload"); !res.OK || res.Phase != "listening" {
+			t.Fatalf("choosing %s interrupted dictation: %+v", style, res)
+		}
+	}
+	r, w := io.Pipe()
+	defer w.Close()
+	d.startCaptureFn = func(int) (audio.CaptureStream, error) { return pipeCaptureStream{r}, nil }
+	d.Start()
+	choose(config.NoGlow)
+	choose("orbit")
+	ov.mu.Lock()
+	events := slices.Clone(ov.events)
+	ov.mu.Unlock()
+	d.Cancel()
+	// Overlays drop a frame whose generation is older than, or already ended by, one they have seen.
+	var generation uint64
+	var ended bool
+	shown := ""
+	for _, m := range events {
+		if m.Session < generation || (m.Session == generation && ended && m.State != "idle") {
+			continue
+		}
+		generation, ended = m.Session, m.State == "idle"
+		if shown = m.Style; ended {
+			shown = ""
+		}
+	}
+	if shown != "orbit" {
+		t.Fatalf("the overlay shows %q after choosing orbit: %+v", shown, events)
+	}
 }

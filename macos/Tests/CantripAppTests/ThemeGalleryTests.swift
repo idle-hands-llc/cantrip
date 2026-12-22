@@ -22,6 +22,9 @@ final class ThemeGalleryTests: XCTestCase {
         panel.makeKeyAndOrderFront(nil)
         try await waitUntil { manager.pickerCatalog.catalog != nil }
         try await capture("menu-light-same-name-custom", window: panel)
+        panel.appearance = NSAppearance(named: .darkAqua)
+        try await capture("menu-dark", window: panel)
+        panel.appearance = NSAppearance(named: .aqua)
         try sendKey("\r", code: 36, window: panel)
         try await waitUntil { self.visibleGallery != nil }
         let window = try XCTUnwrap(visibleGallery)
@@ -38,6 +41,35 @@ final class ThemeGalleryTests: XCTestCase {
         gallery.show()
         XCTAssertIdentical(visibleGallery, window)
         window.close()
+    }
+
+    @MainActor
+    func testPanelWindowStaysOpenBehindTheGallery() async throws {
+        _ = NSApplication.shared
+        let root = try fixtureRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = try await fixtureManager(root: root)
+        defer { manager.setup.dismiss(); manager.stopAllSync() }
+        try writeCatalog(root: root, mode: "normal")
+        let gallery = ThemeGalleryWindow(manager: manager)
+        let controller = PanelWindow(manager: manager, openSetup: {}, openGallery: { gallery.show() })
+        defer { withExtendedLifetime((gallery, controller)) {} }
+        controller.show()
+        let window = try XCTUnwrap(NSApp.windows.first { $0.title == "Cantrip" && $0.isVisible })
+        try await waitUntil { manager.pickerCatalog.catalog != nil }
+        // Short contents get a short window instead of blank space.
+        try await waitUntil { (300..<500).contains(window.contentView?.bounds.height ?? 0) }
+        window.appearance = NSAppearance(named: .aqua)
+        try await capture("panel-window-light", window: window)
+        window.appearance = NSAppearance(named: .darkAqua)
+        try await capture("panel-window-dark", window: window)
+        try sendKey("\r", code: 36, window: window)
+        try await waitUntil { self.visibleGallery != nil }
+        visibleGallery?.close()
+        XCTAssertTrue(window.isVisible)
+        XCTAssertNotNil(manager.pickerCatalog.catalog)
+        window.close()
+        XCTAssertNil(manager.pickerCatalog.catalog)
     }
 
     @MainActor
@@ -259,8 +291,9 @@ final class ThemeGalleryTests: XCTestCase {
         let shown = mode == "empty" ? [] : (mode == "failure" ? Array(builtins.prefix(4)) : builtins)
         let custom = mode == "empty" ? [] : (mode == "normal" ? [row("custom/orbit", "Orbit", "ready")] : [broken])
         var shortList = shown.prefix(7).compactMap { $0["id"] as? String }
-        if mode == "normal" { shortList.insert("custom/orbit", at: 2); shortList.removeLast() }
-        var result: [String: Any] = ["builtin_styles": shown, "custom_styles": custom,
+        if mode == "normal" { shortList.insert("custom/orbit", at: 2); shortList.removeLast(); shortList.append("none") }
+        let off = mode == "normal" ? [["id": "none", "name": "None"]] : []
+        var result: [String: Any] = ["builtin_styles": shown + off, "custom_styles": custom,
             "short_list": shortList, "configured_style": mode == "normal" ? "horizon" : ""]
         if mode == "failure" {
             result["configured_style"] = "custom/missing"

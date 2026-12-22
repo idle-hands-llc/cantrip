@@ -42,8 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var manager: DaemonManager?
     private var setupWindow: SetupWindow?
     private var themeGalleryWindow: ThemeGalleryWindow?
+    private var panelWindow: PanelWindow?
     private var launchFinished = false
     private var setupRequested = false
+    private var reopenRequested = false
 
     func bind(manager: DaemonManager) {
         guard self.manager == nil else { return }
@@ -52,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             await manager.setup.launch()
             launchFinished = true
-            if setupRequested { openSetup() }
+            if setupRequested { openSetup() } else if reopenRequested { reopen() }
         }
     }
 
@@ -68,6 +70,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let manager else { return }
         if themeGalleryWindow == nil { themeGalleryWindow = ThemeGalleryWindow(manager: manager) }
         themeGalleryWindow?.show()
+    }
+
+    /// Opening Cantrip again is the way in when the menu bar has no room for the icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        reopen()
+        return false
+    }
+
+    private func reopen() {
+        reopenRequested = true
+        guard launchFinished, let manager else { return }
+        reopenRequested = false
+        if manager.setup.isVisible, !manager.startupSucceeded { // First-run setup comes before the panel.
+            setupWindow?.show()
+        } else {
+            if panelWindow == nil {
+                panelWindow = PanelWindow(manager: manager, openSetup: { [weak self] in self?.openSetup() },
+                                          openGallery: { [weak self] in self?.openGallery() })
+            }
+            panelWindow?.show()
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -124,8 +147,11 @@ struct CantripMenuBarIcon: View {
 struct PanelView: View {
     @ObservedObject var manager: DaemonManager
     @ObservedObject var picker: ThemePickerCatalog
+    var surface = ThemePickerSurface.panel
     let openSetup: () -> Void
     let openGallery: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var detailsHeight: CGFloat = 480
 
     private var statusLabel: String {
         if !manager.startupSucceeded || !manager.daemonRunning { return "STOPPED" }
@@ -192,6 +218,18 @@ struct PanelView: View {
                             .stroke(manager.isActive ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 6))
+                Menu {
+                    Button("Setup…") { leave(openSetup) }
+                    Button("Open config file") { leave(manager.openConfigFile) }
+                    Divider()
+                    Button("Quit Cantrip") { NSApp.terminate(nil) }
+                } label: {
+                    Label("Cantrip options", systemImage: "gearshape").labelStyle(.iconOnly)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Setup, config file and Quit")
             }
 
             if !manager.startupError.isEmpty {
@@ -207,34 +245,40 @@ struct PanelView: View {
             if manager.startupSucceeded {
                 ScrollView {
                     panelDetails
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { detailsHeight = $0 }
                 }
                 .scrollIndicators(.visible)
-                .frame(height: 480)
-                .onAppear { manager.openPanel() }
-                .onDisappear { manager.closePicker(.panel) }
-                HStack(spacing: 8) {
-                    Button(manager.state.phase == "listening" ? "Stop recording" : "Record") { manager.runCLI(["toggle"]) }
-                        .buttonStyle(.borderedProminent)
-                    ThemePreviewButton(manager: manager)
-                    Spacer()
-                    Button("Config") { manager.openConfigFile() }
+                .frame(height: min(detailsHeight, 480))
+                .onAppear { manager.openPanel(surface) }
+                .onDisappear { manager.closePicker(surface) }
+                // A click in a window would make Cantrip the paste destination. The menu leaves focus alone.
+                if surface == .panel {
+                    primaryButton(manager.state.phase == "listening" ? "Stop recording" : "Record") { manager.runCLI(["toggle"]) }
                 }
-            }
-
-            HStack {
-                Button("Setup", action: openSetup)
-                Spacer()
-                Button("Quit Cantrip") { NSApp.terminate(nil) }
+            } else {
+                primaryButton("Open Setup") { leave(openSetup) }
             }
         }
         .padding(14)
         .frame(width: 368)
     }
 
+    /// Shows the next window before closing the menu, so a theme preview passes to the gallery.
+    private func leave(_ open: () -> Void) {
+        open()
+        if surface == .panel { dismiss() }
+    }
+
+    private func primaryButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).frame(maxWidth: .infinity) }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+    }
+
     private var panelDetails: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(spacing: 6) {
-                telemetryRow("HOTKEY", value: manager.state.hotkey)
+                telemetryRow("HOTKEY", value: HostBridge.hotkeySymbols(manager.state.hotkey))
                 telemetryRow("ASR", value: asrRouteLabel, accent: manager.asrModeHealthy) { manager.cycleASRMode() }
                 telemetryRow("LAST ASR", value: lastBackendLabel, warn: manager.state.last_asr_fallback)
                 telemetryRow("MODEL", value: manager.state.model.split(separator: "/").last.map(String.init) ?? manager.state.model)
@@ -256,7 +300,7 @@ struct PanelView: View {
                     .font(.caption)
             }
 
-            ThemeShortPicker(manager: manager, picker: picker, openGallery: openGallery)
+            ThemeShortPicker(manager: manager, picker: picker, openGallery: { leave(openGallery) })
 
             if !displayedError.isEmpty {
                 Text(displayedError)

@@ -82,7 +82,7 @@ bundle() {
   cp "$swift_bin/CantripApp" "$new_app/Contents/MacOS/CantripApp"
   cp "$build_dir/cantrip" "$new_app/Contents/MacOS/cantrip"
   chmod +x "$new_app/Contents/MacOS/CantripApp" "$new_app/Contents/MacOS/cantrip"
-  cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$new_app/Contents/Resources/"
+  cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$mac_dir/Resources/Cantrip.icns" "$new_app/Contents/Resources/"
 
   # The persistent SwiftPM build directory can retain unused dependency bundles.
   cp -R "$swift_bin/CantripApp_CantripApp.bundle" "$new_app/Contents/Resources/"
@@ -110,6 +110,8 @@ bundle() {
     <string>$version</string>
     <key>CFBundleExecutable</key>
     <string>CantripApp</string>
+    <key>CFBundleIconFile</key>
+    <string>Cantrip</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>

@@ -20,6 +20,36 @@ final class ThemePickerTests: XCTestCase {
     }
 
     @MainActor
+    func testClosingGalleryStopsPreviewWhilePanelWindowStaysOpen() async throws {
+        let cli = PreviewCLI()
+        let picker = cli.makePicker()
+        picker.open(.window)
+        picker.open(.gallery)
+        picker.select("orbit")
+        try await waitUntil { cli.session != nil }
+        picker.close(.gallery)
+        try await waitUntil { cli.session == nil }
+        XCTAssertEqual(cli.commands.last, cli.conditionalStop)
+        picker.preview(.start) // The panel window can still start one.
+        try await waitUntil { cli.session != nil }
+        picker.close(.window)
+        try await waitUntil { cli.session == nil }
+    }
+
+    @MainActor
+    func testChoosingNoneStopsPreviewAndDoesNotStartAnother() async throws {
+        let cli = PreviewCLI()
+        let picker = cli.makePicker()
+        picker.open(.panel)
+        picker.select("orbit")
+        try await waitUntil { cli.session != nil }
+        picker.select("none")
+        try await waitUntil { cli.session == nil && cli.saves.last == "none" && cli.saving == nil }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(cli.commands.filter { $0 == ["preview", "start"] }.count, 1)
+    }
+
+    @MainActor
     func testFailedConditionalStopReportsFailureAndRetriesOnNextClose() async throws {
         let cli = PreviewCLI()
         let picker = cli.makePicker()

@@ -104,7 +104,7 @@ func TestThemeAuthorCommands(t *testing.T) {
 	if err := json.Unmarshal([]byte(must("theme", "list", "--json")), &catalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.BuiltinStyles) != len(config.GlowStyles) || len(catalog.CustomStyles) != 3 {
+	if len(catalog.BuiltinStyles) != len(config.GlowStyles)+1 || len(catalog.CustomStyles) != 3 {
 		t.Fatalf("bad catalog: %+v", catalog)
 	}
 	for i, slug := range []string{"art", "copy", "trace"} {
@@ -164,7 +164,7 @@ func TestThemeListPreservesBuiltinsWhenCustomDiscoveryFails(t *testing.T) {
 			}
 			if format == "json" {
 				var catalog themeCatalog
-				if err := json.Unmarshal(out, &catalog); err != nil || len(catalog.BuiltinStyles) != len(config.GlowStyles) || catalog.CustomStyles == nil || len(catalog.CustomStyles) != 0 {
+				if err := json.Unmarshal(out, &catalog); err != nil || len(catalog.BuiltinStyles) != len(config.GlowStyles)+1 || catalog.CustomStyles == nil || len(catalog.CustomStyles) != 0 {
 					t.Fatalf("unexpected catalog: %+v, %v", catalog, err)
 				}
 				for i, id := range config.GlowStyles {
@@ -188,7 +188,7 @@ func TestThemeCatalogReportsConfigurationErrors(t *testing.T) {
 	dir := shortPrivateTempDir(t)
 	path := filepath.Join(dir, "config.toml")
 	for _, test := range []struct{ name, contents, style, missing, first, diagnostic string }{
-		{"unrelated validation error", "glow_style = 'orbit'\npaste_mode = 'invalid'\n", "orbit", "", "orbit", "paste_mode"},
+		{"unrelated validation error", "glow_style = 'tesla'\npaste_mode = 'invalid'\n", "tesla", "", "tesla", "paste_mode"},
 		{"missing custom with validation error", "glow_style = 'custom/trace'\npaste_mode = 'invalid'\n", "custom/trace", "custom/trace", "horizon", "paste_mode"},
 		{"malformed TOML", "glow_style = 'orbit'\n[asr\n", "", "", "horizon", "toml"},
 		{"undecodable TOML", "glow_style = 'orbit'\nsounds = []\n", "", "", "horizon", "sounds"},
@@ -279,14 +279,14 @@ func TestThemeCatalogSeparatesIdleDaemonDiagnosticFromCurrentRevision(t *testing
 		after.RunningSession == nil || after.RunningSession.Error != "old fragment error" || after.Error != after.RunningSession.Error {
 		t.Fatalf("current revision has stale diagnostics or lost old metadata: %+v", after)
 	}
-	out, err := command("config", "set", "glow_style", "orbit", "--json").Output()
+	out, err := command("config", "set", "glow_style", "tesla", "--json").Output()
 	var selection themeSelectionResult
 	if err == nil || json.Unmarshal(out, &selection) != nil || !selection.Saved || selection.Reloaded || selection.Error == "" {
 		t.Fatalf("saved-but-not-reloaded response: %v, %s", err, out)
 	}
 	writeFile(t, cfg, `glow_style = "custom/trace"`, 0600)
-	if got := catalog().ShortList; len(got) < 2 || got[0] != "custom/trace" || got[1] != "orbit" {
-		t.Fatalf("reload failure lost persisted MRU: %v", got)
+	if got := catalog().ShortList; len(got) < 2 || got[0] != "tesla" || got[1] != "custom/trace" {
+		t.Fatalf("reload failure lost the saved choice: %v", got)
 	}
 }
 

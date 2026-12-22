@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/idle-hands-llc/cantrip/internal/audio"
+	"github.com/idle-hands-llc/cantrip/internal/config"
 	"github.com/idle-hands-llc/cantrip/internal/platform"
 )
 
@@ -84,6 +85,14 @@ func (d *Daemon) startPreview(owner *previewLease, style, mode string) Response 
 		return Response{OK: false, Phase: "idle", Canceled: true}
 	}
 	d.loadSessionConfigLocked()
+	if owner == nil && d.cfg.GlowStyle == config.NoGlow {
+		cleanup := d.endPickerPreviewLocked()
+		gen, snap := d.nextStateGenLocked(), d.snapshotUnlocked()
+		d.mu.Unlock()
+		d.writeStateOrdered(gen, snap)
+		cleanup()
+		return Response{OK: true, Phase: snap.Phase, Note: "the glow is off", State: &snap}
+	}
 	if mode == "" {
 		mode = d.cfg.GlowTarget
 	}
@@ -255,6 +264,18 @@ func (d *Daemon) stopMatchingPreview(owner *previewLease, expected *PreviewSessi
 	d.writeStateOrdered(gen, snap)
 	cleanup()
 	return Response{OK: true, Phase: "idle"}
+}
+
+// endPickerPreviewLocked ends an ordinary preview when the glow is off, so the microphone is not
+// left on with nothing to show. Run the returned cleanup outside the lock.
+func (d *Daemon) endPickerPreviewLocked() func() {
+	if d.phase != "preview" || d.previewOwner != nil {
+		return func() {}
+	}
+	cleanup := d.endPreviewLocked()
+	d.phase = "idle"
+	d.advanceThemeSessionLocked(false)
+	return cleanup
 }
 
 // endPreviewLocked releases the preview and detaches capture. The caller must

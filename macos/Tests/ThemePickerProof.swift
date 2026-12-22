@@ -165,7 +165,8 @@ struct ThemePickerProof {
         picker.open(.gallery)
         try await eventually { picker.catalog != nil }
         try require(customRequests.isEmpty, "opening executed a custom shader")
-        try require(picker.catalog!.shortRows(legacyCurrent: nil).prefix(2).map(\.id) == ["notch", "custom/slow"],
+        let listed = try JSONSerialization.jsonObject(with: await run(["theme", "list", "--json"]).output) as? [String: Any]
+        try require(picker.catalog!.shortRows(legacyCurrent: nil).map(\.id) == listed?["short_list"] as? [String],
                     "picker reordered the CLI short list")
         let rows = picker.catalog!.customStyles
         let broken = rows.first { $0.id == "custom/broken" }!

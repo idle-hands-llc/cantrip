@@ -54,6 +54,16 @@ final class HostRecognitionTests: XCTestCase {
     }
 
     @MainActor
+    func testHotkeySymbolsMatchMacMenusAndParseBack() {
+        for (spec, symbols) in [("COMMAND + SHIFT + SPACE", "⇧⌘Space"), ("ctrl+alt+f9", "⌃⌥F9"), ("CTRL + OPTION + D", "⌃⌥D"), ("CMD + RETURN", "⌘↩"), ("CTRL + ESC", "⌃⎋"), ("CMD + TAB", "⌘⇥")] {
+            XCTAssertEqual(HostBridge.hotkeySymbols(spec), symbols)
+            XCTAssertTrue(HostBridge.sameHotkey(symbols, spec), symbols)
+        }
+        XCTAssertTrue(HostBridge.sameHotkey("⇧ ⌘ Space", "COMMAND + SHIFT + SPACE"))
+        for typo in ["CTRL + NOPE", "CTRL + + D"] { XCTAssertEqual(HostBridge.hotkeySymbols(typo), typo) }
+    }
+
+    @MainActor
     func testHotkeyReconciliationRepairsRapidEditorRestoreWithoutUndoingCLISaves() async throws {
         let root = "/tmp/cantrip-hotkey-\(UUID().uuidString.prefix(12))"
         try UnixSocket.validateRuntimeDir(root)

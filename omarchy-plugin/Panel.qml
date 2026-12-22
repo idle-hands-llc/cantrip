@@ -140,7 +140,7 @@ Panel {
     : configuredTheme === "" ? "No configured theme" : ""
   readonly property string selectionProgress: savingTheme ? "Saving " + (queuedTheme || savingTheme).id + "…" : ""
   readonly property string previewHint: previewOwner === "dev" ? "Developer preview active"
-    : isPickerPreview ? "Live preview · speak to test" : "Select a theme to preview live"
+    : isPickerPreview ? "Live preview · speak to test" : configuredTheme === "none" ? "The glow is off" : "Select a theme to preview live"
   readonly property string runningThemeDiagnostic: themeError ? "Running session: " + themeError : ""
   readonly property bool isActive: phase === "listening" || phase === "transcribing" || phase === "pasting" || phase === "preview"
   readonly property bool isStopped: phase === "stopped"
@@ -460,8 +460,17 @@ Panel {
     gallery.openAndFocus()
   }
 
+  function endPickerPreview() {
+    root.pickerEpoch++
+    root.previewRevision++
+    root.queuedPreviewStart = false
+    root.cleanupRequested = root.acquiredPreview !== null
+    root.runNextPickerCommand()
+  }
+
   function selectFlavor(id) {
     if (!root.pathsReady || !root.pickerVisible) return
+    if (id === "none") root.endPickerPreview()
     var pending = root.queuedTheme || root.savingTheme
     if (pending && pending.id === id && pending.epoch === root.pickerEpoch
         && pending.previewRevision === root.previewRevision) return
@@ -502,7 +511,7 @@ Panel {
         if (detail) root.themeSaveError = "Saved " + saved.id + ", but reload failed.\n" + detail
         else root.themeSaveNotice = "Saved " + saved.id + ". Start Cantrip to preview it live."
       } else if (detail) root.themeSaveError = "Saved " + saved.id + ", but hotkey binding failed.\n" + detail
-      if (reloaded && root.pickerVisible && saved.previewRevision === root.previewRevision) root.queuedPreviewStart = true
+      if (reloaded && saved.id !== "none" && root.pickerVisible && saved.previewRevision === root.previewRevision) root.queuedPreviewStart = true
     }
     root.runNextPickerCommand()
   }
@@ -676,6 +685,7 @@ Panel {
     } else if (id === "preview") {
       // Act on the displayed state, not the daemon's state when the command runs.
       var action = root.isPickerPreview ? "stop" : "start"
+      if (action === "start" && root.configuredTheme === "none" && !root.queuedTheme && !root.savingTheme) return
       root.previewRevision++
       if (action === "stop") {
         root.queuedPreviewStart = false
@@ -949,11 +959,7 @@ Panel {
     if (pickerVisible) root.missingImages = ({})
     else {
       root.catalogPresented = false
-      root.pickerEpoch++
-      root.previewRevision++
-      root.queuedPreviewStart = false
-      root.cleanupRequested = root.acquiredPreview !== null
-      root.runNextPickerCommand()
+      root.endPickerPreview()
     }
   }
 
@@ -978,6 +984,7 @@ Panel {
         root.keyboardAction = "more"
         root.cursorActive = true
         if (panel.loadedContent) panel.loadedContent.forceActiveFocus()
+        root.endPickerPreview() // The panel stays open, so the picker is still visible.
       }
     }
   }

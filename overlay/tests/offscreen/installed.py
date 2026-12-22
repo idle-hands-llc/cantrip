@@ -78,7 +78,7 @@ def main(cli, qsb):
         config, state = home / '.config', home / '.local/state'
         before = snapshot(config, state, runtime)
 
-        ids = [item['id'] for item in json.loads(run(cli, 'theme', 'list', '--json'))['builtin_styles']]
+        ids = [item['id'] for item in json.loads(run(cli, 'theme', 'list', '--json'))['builtin_styles'] if 'thumbnail' in item]
         assert len(ids) == len(set(ids)) == 17
         signatures = {}
         for id in ids:

@@ -128,7 +128,7 @@ ShellRoot {
         picker.opened = true
         break
       case 1:
-        if (picker.shortThemes.length !== 2 || picker.thumbnailFor("horizon").status !== "ready"
+        if (picker.shortThemes.length !== 3 || picker.thumbnailFor("horizon").status !== "ready"
             || picker.thumbnailFor("prism").status !== "unavailable_renderer") return
         if (!test.check(picker.shortThemes[1].id === "prism" && test.count("thumbnail custom/") === 0,
                         "Go order or passive custom trust was lost")) return
@@ -213,9 +213,11 @@ ShellRoot {
         picker.themeGallery.close()
         break
       case 16:
-        if (!test.check(test.count("conditional-stop ") === 0 && picker.phase === "preview"
+        if (!test.count("stopped " + test.latest) || picker.phase !== "idle") return
+        if (!test.check(test.count("conditional-stop ") === 1 && picker.pickerVisible
                         && picker.cursorActive && picker.actionIndex === picker.moreActionIndex,
-                        "closing gallery stopped preview or failed to restore the open panel's cursor")) return
+                        "closing gallery left its preview running or failed to restore the open panel's cursor")) return
+        picker.triggerAction("preview")
         picker.selectFlavor("custom/slow")
         break
       case 17:
@@ -258,7 +260,7 @@ ShellRoot {
         break
       case 25:
         if (test.ticks - test.entered < 5) return
-        if (!test.check(test.count("conditional-stop ") === 1 && picker.phase === "preview", "picker adopted an independent preview")) return
+        if (!test.check(test.count("conditional-stop ") === 2 && picker.phase === "preview", "picker adopted an independent preview")) return
         test.fixture("idle")
         break
       case 26:
@@ -313,7 +315,7 @@ ShellRoot {
         break
       case 39:
         if (picker.previewOwner !== "dev") return
-        if (!test.check(test.count("conditional-stop ") === 3 && test.count("stop horizon") === 0, "proofless close interfered with preview")) return
+        if (!test.check(test.count("conditional-stop ") === 4 && test.count("stop horizon") === 0, "proofless close interfered with preview")) return
         test.fixture("old")
         break
       case 40: picker.opened = true; break
@@ -535,7 +537,9 @@ ShellRoot {
       case 86:
         if (!test.check(picker.themeGallery.visible && !test.since("begin "),
                         "catalog arrival changed keyboard activation from More into a save")) return
-        // More is still selected; move up to the last short-list card, Horizon.
+        // More is still selected; move up past None, the last short-list card, to Horizon.
+        test.panelKeys().moveRequested(0, -1)
+        if (!test.check(test.panelCard("none").keyboardSelected, "None is not keyboard reachable")) return
         test.panelKeys().moveRequested(0, -1)
         if (!test.check(test.panelCard("horizon").keyboardSelected, "Horizon did not receive focus")) return
         test.fixture("external-config", "horizon")
@@ -857,28 +861,51 @@ ShellRoot {
                         "a second explicit Stop was lost when the in-flight Stop failed")
         break
       case 143:
-        test.fixture("external-pending")
+        test.mark("started ")
+        picker.opened = true
+        picker.selectFlavor("horizon")
         break
       case 144:
-        picker.openGallery()
+        if (!test.since("started ") || !picker.isPickerPreview) return
+        // The fixture keeps previewing after the save, as when CANTRIP_GLOW_STYLE overrides it.
+        test.mark("save none", "conditional-stop ", "start ")
+        picker.selectFlavor("none")
         break
       case 145:
+        if ((!test.since("save none") || picker.phase !== "idle" || picker.savingTheme) && test.settling()) return
+        test.regression(picker.phase === "idle" && test.since("conditional-stop ") === 1 && !test.since("start ")
+                        && test.panelCard("none").isCurrent && test.panelCard("none").diagnostic === "",
+                        "choosing None left the microphone on or started a preview")
+        picker.selectFlavor("horizon")
+        break
+      case 146:
+        if (!picker.isPickerPreview || picker.savingTheme) return
+        picker.opened = false
+        break
+      case 147:
+        if (picker.phase !== "idle") return
+        test.fixture("external-pending")
+        break
+      case 148:
+        picker.openGallery()
+        break
+      case 149:
         if (picker.catalogLoading || picker.thumbnailFor("custom/external").status !== "pending"
             || picker.thumbnailFor("horizon").status !== "ready") return
         test.mark("catalog sampled", "thumbnail ", "thumbnail horizon ")
         test.fixture("hold-catalog")
         break
-      case 146:
+      case 150:
         if (!test.since("catalog sampled")) return
         test.fixture("external-ready", "evict-horizon")
         break
-      case 147:
+      case 151:
         var refresh = test.find(picker.themeGallery.contentItem, item => item.text === "Refresh themes")
         refresh.forceActiveFocus()
         test.pressKey(Qt.Key_Return)
         test.fixture("release-catalog")
         break
-      case 148:
+      case 152:
         var horizon = picker.thumbnailFor("horizon").status
         if (picker.catalogLoading || picker.thumbnailFor("custom/external").status !== "ready"
             || horizon === "pending" || horizon === "ready" && !test.since("thumbnail horizon ")) return
@@ -889,10 +916,10 @@ ShellRoot {
         test.pressKey(Qt.Key_Home)
         test.fixture("empty")
         break
-      case 149:
+      case 153:
         picker.refreshThemeCatalog()
         break
-      case 150:
+      case 154:
         if (picker.catalogLoading || test.card(test.latest)) return
         var content = picker.themeGallery.contentItem
         var viewport = test.find(content, item => item.contentY !== undefined && item.clip)
@@ -905,7 +932,7 @@ ShellRoot {
         test.pressKey(Qt.Key_Escape)
         test.regression(wasReading && !picker.themeGallery.visible, "Escape did not close the gallery from the reading region")
         break
-      case 151:
+      case 155:
         if (!test.check(!test.regressions, test.regressions + " picker regressions")) return
         console.info("picker proof: separate window, keyboard, catalog refresh and thumbnails, preview ownership and recovery passed")
         Qt.exit(0)

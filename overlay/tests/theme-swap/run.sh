@@ -54,7 +54,7 @@ isolated=("${docker_cmd[@]}" exec -u 65534:65534 -e THEME_PROOF_FIXTURE=1 -e HOM
 "${isolated[@]}" -e HOME=/fork-home -e XDG_CACHE_HOME=/fork-home/.cache -e XDG_CONFIG_HOME=/fork-home/.config \
   -e XDG_STATE_HOME=/fork-home/.local/state "$container" bash -e -o pipefail -c '
   cli=/stage/usr/bin/cantrip
-  ids=$("$cli" theme list --json | jq -er ".builtin_styles[].id")
+  ids=$("$cli" theme list --json | jq -er ".builtin_styles[] | select(.thumbnail).id")
   for id in $ids; do
     "$cli" theme fork "$id" "$id"
     "$cli" theme check "custom/$id"

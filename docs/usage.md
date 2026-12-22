@@ -4,11 +4,11 @@ For the first run, start with the [quick start](../README.md).
 
 ## Visualizations
 
-Horizon (`horizon`) is the default. The 17 style IDs are `horizon`, `orbit`, `prism`, `opal`, `notch`, `scope`, `lissajous`, `orb`, `spectra`, `sparks`, `northern` (Northern Lights), `tide`, `halftone`, `tesla`, `tally`, `viewfinder`, and `console`.
+Horizon (`horizon`) is the default. The 17 style IDs are `horizon`, `orbit`, `prism`, `opal`, `notch`, `scope`, `lissajous`, `orb`, `spectra`, `sparks`, `northern` (Northern Lights), `tide`, `halftone`, `tesla`, `tally`, `viewfinder`, and `console`. Choose **None**, or set `none`, to dictate without a glow; sounds and the menu bar icon still show when Cantrip is listening.
 
-The Omarchy panel and Mac menu show up to seven flavors: the current choice if available, recent saved choices, then built-ins. **More…** on Mac or **More glow themes…** on Omarchy opens a separate, scrollable gallery with **Built-in** and **Custom** sections. You can dismiss the menu or panel and keep the gallery open.
+The Omarchy panel and Mac menu show seven flavors, your saved choices and then built-ins, followed by **None**. A choice that is not listed yet, such as one from the gallery, joins at the front. Choosing a listed flavor does not reorder them. The current choice is always listed if it is available. **More…** on Mac or **More glow themes…** on Omarchy opens a separate, scrollable gallery with **Built-in** and **Custom** sections. You can dismiss the menu or panel and keep the gallery open.
 
-Choosing a flavor saves it and can start live preview, which uses the microphone but does not transcribe or save the preview. Closing the last picker stops only a live preview it started, not an independent CLI or development preview. On plain Hyprland the CLI is enough:
+Choosing a flavor saves it and can start live preview, which uses the microphone but does not transcribe or save the preview. Closing the gallery, or the last open picker, stops only a live preview started from a picker, not an independent CLI or development preview. On plain Hyprland the CLI is enough:
 
 ```bash
 cantrip config set glow_style northern
@@ -130,9 +130,9 @@ If the built-in hotkey is disabled (`hotkey = "none"`) or unavailable, bind `can
 
 ## Mac setup and troubleshooting
 
-Choose **Setup** from the menu or run `cantrip setup` to open the same checklist used on first run. It rechecks the five rows while open without asking for permissions just to inspect them.
+Choose **Setup…** from the gear in the Mac menu, or run `cantrip setup` to open the same checklist used on first run. It rechecks the five rows while open without asking for permissions just to inspect them.
 
-- **Microphone or Accessibility:** Use the action on that row to request access or open System Settings. If you switch from a locally signed build to the cask, you may have to grant both permissions again.
+- **Microphone or Accessibility:** Use the action on that row to request access or open System Settings. If you dismiss the Accessibility prompt, use the action again to open System Settings. If Cantrip is already on in that list but Setup still says access is needed, remove its entry there and use the action again. If you switch from a locally signed build to the cask, you may have to grant both permissions again.
 - **Hotkey:** Confirm the binding with **Save Hotkey**. **Saved, waiting for Cantrip to start** means the shortcut isn't verified yet. An enabled event tap is not proof of keystroke delivery; try the shortcut in a scratch editor.
 - **Model:** Choose **Download Model** when it hasn't started. If loading fails, check connectivity and free disk space and choose **Retry Model Load**. Once Cantrip is running, [check the daemon's route separately](#verify-the-running-daemons-route).
 - **Login Item:** If macOS requires approval, use **Open Login Items** to allow Cantrip. Setup passes this row only when the login item is enabled. After approving in System Settings, choose **Save Setup Progress** at the bottom of the checklist when it appears so Cantrip can start.
@@ -143,7 +143,7 @@ On Linux, run `make build` (with Qt's `qsb` available), then `make install DESTD
 
 ## Updates and recovery
 
-For packaged installs, update with Homebrew, the release downloads or your Arch package manager as described in the [README](../README.md#upgrade-or-remove). While idle, run `cantrip restart` or reopen the upgraded Mac app. Prefer a forward fix. If a downgrade is necessary, back up config, custom themes and important recordings privately, and reinstall the complete older package or app as a matched set. Don't reset setup to bypass a newer setup record; follow the compatibility notice. If the older release can't use custom IDs, choose `horizon` first and clear any custom `CANTRIP_GLOW_STYLE` override.
+For packaged installs, update with Homebrew, the release downloads or your Arch package manager as described in the [README](../README.md#upgrade-or-remove). While idle, run `cantrip restart` or reopen the upgraded Mac app. Prefer a forward fix. If a downgrade is necessary, back up config, custom themes and important recordings privately, and reinstall the complete older package or app as a matched set. Don't reset setup to bypass a newer setup record; follow the compatibility notice. If the older release can't use custom IDs or `none`, choose `horizon` first and clear a `CANTRIP_GLOW_STYLE` override set to one of them.
 
 ## Source builds
 
@@ -155,7 +155,7 @@ If a **Mac swap was interrupted**, quit any running Cantrip and inspect `macos/b
 
 Prefer a forward fix over downgrading to a version with blind insertion or destructive audio recovery. If you must roll back, use a reviewed revision that respects `[asr]`, with the matching CLI, daemon and native components rebuilt together. Back up config and needed WAVs privately first, keep the local signing identity, and recheck routing before retries. Disable cleanup **before** reverting to versions that benchmark (otherwise they can make background metered calls). Never roll back to a version that ignores `[asr]`: it can send speech to an old top-level endpoint even with local mode configured. Before downgrading to failure-only retention, delete or privately move `.wav.saved` files out of the pool; those versions neither retry nor prune them. Do not use old unguarded paste or retry through old defaults as a recovery method.
 
-Before downgrading to a version that doesn't recognize custom IDs, run `cantrip config set glow_style horizon` with the current CLI. Clear any custom `CANTRIP_GLOW_STYLE` override in the launch environment (and in shells that run the CLI) before starting the older version; saving Horizon alone doesn't clear an override. Keep the matching CLI, daemon and overlay together. Your theme sources are left untouched.
+Before downgrading to a version that doesn't recognize custom IDs or `none`, run `cantrip config set glow_style horizon` with the current CLI. Clear any `CANTRIP_GLOW_STYLE` override set to one of those values in the launch environment (and in shells that run the CLI) before starting the older version; saving Horizon alone doesn't clear an override. Keep the matching CLI, daemon and overlay together. Your theme sources are left untouched.
 
 ## Uninstall
 

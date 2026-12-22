@@ -59,6 +59,10 @@ func (d *Daemon) reload() Response {
 	}
 	targetChanged := fresh.GlowTarget != d.cfg.GlowTarget
 	d.cfg, d.configErr = fresh, ""
+	cleanup := func() {}
+	if fresh.GlowStyle == config.NoGlow {
+		cleanup = d.endPickerPreviewLocked()
+	}
 	var retarget bool
 	var seq, targetGen uint64
 	if d.previewOwner == nil {
@@ -75,6 +79,7 @@ func (d *Daemon) reload() Response {
 	d.mu.Unlock()
 	d.reloadMu.Unlock()
 	d.writeStateOrdered(gen, snap)
+	cleanup()
 	if retarget {
 		d.refreshPreviewTarget(fresh.GlowTarget, seq, targetGen)
 		return d.HandleCommand("status")

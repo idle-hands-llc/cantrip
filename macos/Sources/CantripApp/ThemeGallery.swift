@@ -29,12 +29,11 @@ final class ThemeGalleryWindow: NSObject, NSWindowDelegate {
     func show() {
         if !window.isVisible {
             previousKeyWindow = NSApp.keyWindow
-            // Register before activation dismisses the menu extra, so preview ownership survives the transfer.
+            // Register before the menu closes, so preview ownership survives the transfer.
             manager.openPicker(.gallery)
             if !hasShown { window.center(); hasShown = true }
         }
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        window.bringToFront()
     }
 
     func windowDidBecomeKey(_ notification: Notification) { manager.pickerCatalog.refresh() }
@@ -42,6 +41,7 @@ final class ThemeGalleryWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         manager.closePicker(.gallery)
         if let previous = previousKeyWindow, previous.isVisible { previous.makeKey() }
+        NSWindow.leaveDockAfterLastWindow()
     }
 }
 
@@ -160,12 +160,12 @@ struct ThemeShortPicker: View {
             HStack {
                 Text("GLOW FLAVOR").font(.system(.caption, design: .monospaced)).accessibilityAddTraits(.isHeader)
                 Spacer()
+                ThemePreviewButton(manager: manager)
                 Button("More…", action: openGallery)
                     .accessibilityLabel("More glow flavors")
                     .keyboardShortcut(.defaultAction)
             }
             ThemePickerStatus(manager: manager, picker: picker)
-            ThemePickerFeedback(manager: manager, inGallery: false)
             if let catalog = picker.catalog ?? (picker.error == nil ? nil : .fallback) {
                 let rows = catalog.shortRows(legacyCurrent: manager.liveFlavorID)
                 if rows.isEmpty { Text("No flavors listed. Open More to refresh the catalog.").font(.caption) }
@@ -179,6 +179,8 @@ struct ThemeShortPicker: View {
                     Text("Open More for full thumbnail diagnostics and retry.").font(.caption)
                 }
             }
+            // Below the tiles, so a save does not move them.
+            ThemePickerFeedback(manager: manager, inGallery: false)
         }
     }
 }
@@ -189,7 +191,7 @@ private struct ThemePickerStatus: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            if picker.isLoading { Text("Loading theme catalog…") }
+            if picker.isLoading, picker.catalog == nil { Text("Loading theme catalog…") }
             if let error = picker.error { Text("Theme catalog unavailable. Refresh to try again. \(error)") }
             if let catalog = picker.catalog {
                 if let missing = catalog.missingFlavor(legacyCurrent: manager.liveFlavorID) {
@@ -248,6 +250,8 @@ private struct ThemeFlavorTile: View {
     @ObservedObject var picker: ThemePickerCatalog
     let compact: Bool
 
+    private var isOff: Bool { row.id == ThemeCatalog.noGlow }
+
     private var isCurrent: Bool {
         if let configured = picker.catalog?.configuredStyle {
             return configured == row.id && picker.catalog?.missingConfiguredStyle != row.id
@@ -262,7 +266,7 @@ private struct ThemeFlavorTile: View {
         VStack(alignment: .leading, spacing: 4) {
             Button { manager.selectFlavor(row.id) } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    ThemeStill(thumbnail: thumbnail, picker: picker, height: compact ? 35 : 66)
+                    ThemeStill(thumbnail: thumbnail, picker: picker, height: compact ? 35 : 66, placeholder: isOff ? "circle.slash" : "photo")
                         .overlay(alignment: .topLeading) {
                             if compact, row.id.hasPrefix("custom/") { stillBadge(Text("Custom")) }
                         }
@@ -275,7 +279,7 @@ private struct ThemeFlavorTile: View {
                         Text(row.id).font(.caption)
                             .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                     }
-                    if !hasStill {
+                    if !hasStill, !isOff {
                         Text(status).font(.caption)
                             .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                     }
@@ -286,10 +290,10 @@ private struct ThemeFlavorTile: View {
             }
             .buttonStyle(.bordered)
             .accessibilityLabel(row.id.hasPrefix("custom/") ? "\(row.name), \(row.id)" : row.name)
-            .accessibilityValue(isCurrent ? "Selected, \(status)" : status)
-            .accessibilityHint("Saves the flavor and previews it live when available")
+            .accessibilityValue(isOff ? (isCurrent ? "Selected" : "") : (isCurrent ? "Selected, \(status)" : status))
+            .accessibilityHint(isOff ? "Turns the glow off" : "Saves the flavor and previews it live when available")
             .accessibilityAddTraits(isCurrent ? .isSelected : [])
-            .help(thumbnail?.diagnostic ?? "\(row.name) (\(row.id))")
+            .help(isOff ? "No glow while you dictate" : thumbnail?.diagnostic ?? "\(row.name) (\(row.id))")
             if !compact {
                 if let diagnostic = thumbnail?.diagnostic { Text(diagnostic).textSelection(.enabled) }
                 if let diagnostic = row.runningSession?.error, !diagnostic.isEmpty {
@@ -326,6 +330,7 @@ private struct ThemeStill: View {
     let thumbnail: ThemeThumbnail?
     let picker: ThemePickerCatalog
     let height: CGFloat
+    let placeholder: String
     @State private var loaded: (URL, CGImage)?
 
     var body: some View {
@@ -335,7 +340,7 @@ private struct ThemeStill: View {
             if let loaded, loaded.0 == url {
                 Image(decorative: loaded.1, scale: 1).resizable().scaledToFit()
             } else {
-                Image(systemName: "photo").foregroundStyle(.secondary)
+                Image(systemName: placeholder).foregroundStyle(.secondary)
             }
         }
         .frame(height: height)
@@ -362,7 +367,7 @@ struct ThemePreviewButton: View {
         let action: ThemePickerCommands.PreviewAction = isPreview ? .stop : .start
         let devTitle = manager.state.preview_mode == "synthetic" ? "Simulated dev preview" : "Live dev preview"
         Button(dev ? devTitle : (isPreview ? "Stop preview" : "Live preview")) { manager.preview(action) }
-            .disabled(!running || dev)
+            .disabled(!running || dev || (!isPreview && manager.liveFlavorID == ThemeCatalog.noGlow))
             .help(dev ? "Use Ctrl-C in the dev terminal to stop this preview." : "Test the configured glow with the microphone.")
     }
 }

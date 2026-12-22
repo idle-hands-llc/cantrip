@@ -90,6 +90,8 @@ struct ThemeCatalog: Decodable {
         }
     }
 
+    static let noGlow = "none"
+
     let builtinStyles: [Row]
     let customStyles: [Row]
     let shortList: [String]?
@@ -135,7 +137,7 @@ struct ThemeCatalog: Decodable {
        missingConfiguredStyle: nil, configurationError: nil, discoveryError: nil)
 }
 
-enum ThemePickerSurface: Hashable { case panel, gallery }
+enum ThemePickerSurface: Hashable { case panel, window, gallery }
 
 enum CantripCLI {
     struct Result {
@@ -249,7 +251,8 @@ final class ThemePickerCommands {
     func open(_ surface: ThemePickerSurface) { surfaces.insert(surface) }
 
     func close(_ surface: ThemePickerSurface) {
-        guard surfaces.remove(surface) != nil, surfaces.isEmpty else { return }
+        // Closing the gallery ends its preview even if the panel window stays open behind it.
+        guard surfaces.remove(surface) != nil, surfaces.isEmpty || surface == .gallery else { return }
         previewIntent &+= 1
         selectionPreviewIntent = nil
         pendingStart = nil
@@ -265,6 +268,10 @@ final class ThemePickerCommands {
         previewIntent &+= 1
         selectionPreviewIntent = previewIntent
         pendingStart = nil
+        if id == ThemeCatalog.noGlow {
+            closeStopQueued = true
+            runPreviewCommands()
+        }
         guard !coalesced else { return }
         pendingSelection = Selection(id: id, versioned: usesVersionedSelection())
         reportSelection(nil)
@@ -363,6 +370,7 @@ final class ThemePickerCommands {
                 reportSelection("Saved \(savedID), but the daemon is using \(live). Check CANTRIP_GLOW_STYLE or restart Cantrip.")
                 return
             }
+            guard savedID != ThemeCatalog.noGlow else { return }
         }
         let result = await run(["preview", "start"])
         // A superseded refresh may return no session while our old capture is still active.

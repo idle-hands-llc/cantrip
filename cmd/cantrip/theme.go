@@ -57,7 +57,7 @@ type themeCatalogRow struct {
 	SourcePath     string                 `json:"source_path,omitempty"`
 	Status         string                 `json:"status"` // Legacy status, not a current-revision verdict.
 	Error          string                 `json:"error,omitempty"`
-	Thumbnail      themes.ThumbnailResult `json:"thumbnail"`
+	Thumbnail      themes.ThumbnailResult `json:"thumbnail,omitzero"` // Absent for the off choice.
 	RunningSession *themeRunningSession   `json:"running_session,omitempty"`
 }
 
@@ -185,6 +185,7 @@ func listThemes(store themes.Store, asJSON bool) error {
 		catalog.BuiltinStyles = append(catalog.BuiltinStyles, themeCatalogRow{ID: id, Name: displayThemeName(id), Status: "builtin", Thumbnail: cache.Status(cache.BuiltinThumbnail(id))})
 		available[id] = true
 	}
+	catalog.BuiltinStyles = append(catalog.BuiltinStyles, themeCatalogRow{ID: config.NoGlow, Name: displayThemeName(config.NoGlow), Status: "builtin"})
 	for _, entry := range rows {
 		slug, _ := themes.CustomSlug(entry.ID)
 		row := themeCatalogRow{ID: entry.ID, Name: displayThemeName(slug), SourcePath: entry.SourcePath, Status: "unchecked"}
@@ -200,7 +201,7 @@ func listThemes(store themes.Store, asJSON bool) error {
 		catalog.CustomStyles = append(catalog.CustomStyles, row)
 		available[entry.ID] = true
 	}
-	catalog.ShortList = shortThemeList(cfg.GlowStyle, config.ThemeHistory(), config.GlowStyles, available)
+	catalog.ShortList = append(config.ShortThemes(cfg.GlowStyle, config.ThemeHistory(), func(id string) bool { return available[id] }), config.NoGlow)
 	if _, custom := themes.CustomSlug(cfg.GlowStyle); custom && !available[cfg.GlowStyle] {
 		catalog.MissingConfiguredStyle = cfg.GlowStyle
 	}
@@ -223,22 +224,6 @@ func listThemes(store themes.Store, asJSON bool) error {
 		}
 	}
 	return nil
-}
-
-func shortThemeList(current string, history, builtins []string, available map[string]bool) []string {
-	const limit = 7
-	ordered := make([]string, 0, limit)
-	for _, group := range [][]string{{current}, history, builtins} {
-		for _, id := range group {
-			if available[id] && !slices.Contains(ordered, id) {
-				ordered = append(ordered, id)
-				if len(ordered) == limit {
-					return ordered
-				}
-			}
-		}
-	}
-	return ordered
 }
 
 func displayThemeName(slug string) string {
