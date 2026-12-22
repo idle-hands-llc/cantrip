@@ -66,8 +66,8 @@ func TestEnsureLoadAndUpdateKey(t *testing.T) {
 	if data, err := os.ReadFile(externalHistory); err != nil || string(data) != existingHistory {
 		t.Errorf("isolated save changed external history: %s, %v", data, err)
 	}
-	if got := ThemeHistory(); !reflect.DeepEqual(got, []string{"tesla"}) {
-		t.Errorf("isolated history: %v, want [tesla]", got)
+	if got := ThemeHistory(); len(got) == 0 || got[0] != "tesla" {
+		t.Errorf("isolated history: %v, want tesla first", got)
 	}
 	if err := UpdateKey(path, "sounds", "false"); err != nil {
 		t.Fatalf("UpdateKey sounds: %v", err)

@@ -6,7 +6,7 @@ For the first run, start with the [quick start](../README.md).
 
 Horizon (`horizon`) is the default. The 17 style IDs are `horizon`, `orbit`, `prism`, `opal`, `notch`, `scope`, `lissajous`, `orb`, `spectra`, `sparks`, `northern` (Northern Lights), `tide`, `halftone`, `tesla`, `tally`, `viewfinder`, and `console`.
 
-The Omarchy panel and Mac menu show up to seven flavors: saved choices that were not already listed, newest first, then built-ins. Choosing a listed flavor does not reorder them. The current choice is always listed if it is available. **More…** on Mac or **More glow themes…** on Omarchy opens a separate, scrollable gallery with **Built-in** and **Custom** sections. You can dismiss the menu or panel and keep the gallery open.
+The Omarchy panel and Mac menu show up to seven flavors: your saved choices, then built-ins. A choice that is not listed yet, such as one from the gallery, joins at the front. Choosing a listed flavor does not reorder them. The current choice is always listed if it is available. **More…** on Mac or **More glow themes…** on Omarchy opens a separate, scrollable gallery with **Built-in** and **Custom** sections. You can dismiss the menu or panel and keep the gallery open.
 
 Choosing a flavor saves it and can start live preview, which uses the microphone but does not transcribe or save the preview. Closing the last picker stops only a live preview it started, not an independent CLI or development preview. On plain Hyprland the CLI is enough:
 

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"syscall"
+
+	"github.com/idle-hands-llc/cantrip/internal/themes"
 )
 
 const (
@@ -17,7 +19,7 @@ const (
 
 func themeHistoryPath() string { return filepath.Join(StateDir(), "theme-history.json") }
 
-// ThemeHistory is a best-effort list of saved themes, newest addition first. The catalog filters unavailable IDs.
+// ThemeHistory is a best-effort saved order of the quick choices. The catalog filters unavailable IDs.
 func ThemeHistory() []string {
 	path := themeHistoryPath()
 	if !filepath.IsAbs(path) {
@@ -49,8 +51,8 @@ func ThemeHistory() []string {
 	return ordered
 }
 
-// ShortThemes lists the quick choices: saved history, then built-ins. The order does not depend
-// on the current theme, so choosing a listed theme does not move the others.
+// ShortThemes lists the quick choices: saved order, then built-ins. It adds the current theme at
+// the front only if it is not already listed.
 func ShortThemes(current string, history []string, available func(string) bool) []string {
 	var ids []string
 	for _, id := range slices.Concat(history, GlowStyles) {
@@ -65,8 +67,10 @@ func ShortThemes(current string, history []string, available func(string) bool) 
 	return ids
 }
 
-// rememberTheme adds a saved theme that the short list does not already show. It runs after persistence, while the config writer still owns its lock.
-func rememberTheme(configPath, id string) {
+// rememberTheme saves the short list as shown before this choice, adding id at the front only if
+// it was not listed. That keeps every tile in place while someone picks from the list. It runs
+// after persistence, while the config writer still owns its lock.
+func rememberTheme(configPath, previous, id string) {
 	path := themeHistoryPath()
 	if !filepath.IsAbs(path) {
 		return
@@ -82,12 +86,20 @@ func rememberTheme(configPath, id string) {
 		return
 	}
 	defer unlock()
+	custom, _ := ThemeStore().Discover()
 	history := ThemeHistory()
-	if slices.Contains(ShortThemes("", history, validGlowStyle), id) {
-		return
+	ids := ShortThemes(previous, history, func(id string) bool {
+		return slices.Contains(GlowStyles, id) ||
+			slices.ContainsFunc(custom, func(theme themes.CustomTheme) bool { return theme.ID == id })
+	})
+	if !slices.Contains(ids, id) {
+		ids = append([]string{id}, ids...)
 	}
-	ids := slices.DeleteFunc(history, func(old string) bool { return old == id })
-	ids = append([]string{id}, ids...)
+	for _, old := range history { // Keep choices that are no longer listed, or whose source is missing.
+		if !slices.Contains(ids, old) {
+			ids = append(ids, old)
+		}
+	}
 	data, _ := json.Marshal(ids[:min(len(ids), themeHistoryLimit)])
 	_ = writeFileSecure(path, data)
 }

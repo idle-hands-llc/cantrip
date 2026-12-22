@@ -6,7 +6,7 @@
 
 - First public release for Apple Silicon macOS 14+ through the Homebrew cask or the signed release zip, and for x86-64 Arch-based Hyprland 0.56.2+ with Lua through the prebuilt release package or the release's `PKGBUILD` until it is on the AUR.
 - Reopen the setup checklist to check or repair an installation without resetting it. Mac checks permissions, the saved shortcut, model readiness and the login item. Linux checks the model, user units, Hyprland binding and optional Omarchy integration, with targeted repairs and explicit consent for desktop changes.
-- On Mac, open Cantrip again from Applications or Spotlight to get its menu in a window when the menu bar has no room for the icon. Setup and the gallery open in front of other apps.
+- On Mac, open Cantrip again from Applications or Spotlight to get its settings and themes in a window when the menu bar has no room for the icon. Setup and the gallery open in front of other apps.
 - Install and upgrade through your package manager. `cantrip restart` restarts while idle; `cantrip setup --remove` undoes user setup before package removal and preserves recordings and configuration.
 - Saved edits to `config.toml` apply within a few seconds, without a restart. An edit that doesn't load keeps the running settings and reports the error.
 

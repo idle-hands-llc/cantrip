@@ -285,7 +285,7 @@ func TestThemeCatalogSeparatesIdleDaemonDiagnosticFromCurrentRevision(t *testing
 		t.Fatalf("saved-but-not-reloaded response: %v, %s", err, out)
 	}
 	writeFile(t, cfg, `glow_style = "custom/trace"`, 0600)
-	if got := catalog().ShortList; len(got) < 2 || got[0] != "custom/trace" || got[1] != "tesla" {
+	if got := catalog().ShortList; len(got) < 2 || got[0] != "tesla" || got[1] != "custom/trace" {
 		t.Fatalf("reload failure lost the saved choice: %v", got)
 	}
 }

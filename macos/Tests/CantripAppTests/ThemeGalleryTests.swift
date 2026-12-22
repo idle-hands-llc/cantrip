@@ -57,7 +57,8 @@ final class ThemeGalleryTests: XCTestCase {
         controller.show()
         let window = try XCTUnwrap(NSApp.windows.first { $0.title == "Cantrip" && $0.isVisible })
         try await waitUntil { manager.pickerCatalog.catalog != nil }
-        try await waitUntil { (window.contentView?.bounds.height ?? 0) > 300 }
+        // Short contents get a short window instead of blank space.
+        try await waitUntil { (300..<500).contains(window.contentView?.bounds.height ?? 0) }
         window.appearance = NSAppearance(named: .aqua)
         try await capture("panel-window-light", window: window)
         window.appearance = NSAppearance(named: .darkAqua)

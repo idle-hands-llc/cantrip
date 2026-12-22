@@ -703,7 +703,9 @@ func UpdateKey(path, key, value string) error {
 		return err
 	}
 	if section == "" && field == "glow_style" {
-		rememberTheme(targetPath, value)
+		previous := Default()
+		_, _ = toml.Decode(string(raw), &previous)
+		rememberTheme(targetPath, previous.GlowStyle, value)
 	}
 	return nil
 }

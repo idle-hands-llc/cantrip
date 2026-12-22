@@ -22,30 +22,62 @@ func TestConcurrentGlowStyleSavesKeepEveryAddition(t *testing.T) {
 	}
 	writes.Wait()
 	got := ThemeHistory()
-	slices.Sort(got)
-	if !slices.Equal(got, ids) {
-		t.Fatalf("history lost saves: %v, want %v", got, ids)
+	for _, id := range ids {
+		if !slices.Contains(got, id) {
+			t.Fatalf("history lost %s: %v", id, got)
+		}
 	}
 }
 
 func TestChoosingAListedThemeKeepsTheShortListOrder(t *testing.T) {
-	clearCantripEnv(t)
-	path := filepath.Join(t.TempDir(), "config.toml")
-	choose := func(id string) []string {
-		t.Helper()
-		if err := UpdateKey(path, "glow_style", id); err != nil {
-			t.Fatal(err)
-		}
-		return ShortThemes(id, ThemeHistory(), validGlowStyle)
-	}
-	want := []string{"tesla", "horizon", "orbit", "prism", "opal", "notch", "scope"}
-	if got := choose("tesla"); !slices.Equal(got, want) { // Not listed yet, so it joins at the front.
-		t.Fatalf("after a gallery choice: %v, want %v", got, want)
-	}
-	for _, id := range want {
-		if got := choose(id); !slices.Equal(got, want) {
-			t.Fatalf("choosing %s moved the list: %v, want %v", id, got, want)
-		}
+	for _, test := range []struct{ name, config, history string }{
+		{"new user", "", ""},
+		{"theme set by hand", "glow_style = 'tesla'\n", ""},
+		{"saved theme was deleted", "", `["custom/deleted","console"]`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			clearCantripEnv(t)
+			t.Setenv("CANTRIP_THEMES_DIR", t.TempDir())
+			path := filepath.Join(t.TempDir(), "config.toml")
+			if err := os.WriteFile(path, []byte(test.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if test.history != "" {
+				if err := os.MkdirAll(StateDir(), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(themeHistoryPath(), []byte(test.history), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			list := func() []string {
+				t.Helper()
+				cfg, err := Load(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return ShortThemes(cfg.GlowStyle, ThemeHistory(), func(id string) bool { return slices.Contains(GlowStyles, id) })
+			}
+			choose := func(id string) {
+				t.Helper()
+				if err := UpdateKey(path, "glow_style", id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := list()
+			for _, id := range slices.Backward(want) {
+				if choose(id); !slices.Equal(list(), want) {
+					t.Fatalf("choosing %s moved the list: %v, want %v", id, list(), want)
+				}
+			}
+			choose("viewfinder") // From the gallery, so it joins at the front.
+			if got := list(); got[0] != "viewfinder" || !slices.Equal(got[1:], want[:6]) {
+				t.Fatalf("after a gallery choice: %v, was %v", got, want)
+			}
+			if test.history != "" && !slices.Contains(ThemeHistory(), "custom/deleted") {
+				t.Fatal("a theme with a missing source was forgotten")
+			}
+		})
 	}
 }
 
@@ -65,9 +97,9 @@ func TestThemeHistoryFollowsSuccessfulPersistence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := []string{"custom/trace", "tesla"}
-	if got := ThemeHistory(); !slices.Equal(got, want) {
-		t.Fatalf("persisted history: %v, want %v", got, want)
+	want := ThemeHistory()
+	if len(want) < 2 || !slices.Equal(want[:2], []string{"custom/trace", "tesla"}) {
+		t.Fatalf("persisted history: %v", want)
 	}
 	if err := UpdateKey(path, "glow_style", "not-a-style"); err == nil {
 		t.Fatal("invalid style was saved")
@@ -84,7 +116,7 @@ func TestThemeHistoryFollowsSuccessfulPersistence(t *testing.T) {
 	if err := UpdateKey(path, "glow_style", "console"); err != nil {
 		t.Fatalf("corrupt history broke selection: %v", err)
 	}
-	if got := ThemeHistory(); !slices.Equal(got, []string{"console"}) {
+	if got := ThemeHistory(); len(got) == 0 || got[0] != "console" {
 		t.Fatalf("history failed to recover: %v", got)
 	}
 	if err := os.Remove(themeHistoryPath()); err != nil {

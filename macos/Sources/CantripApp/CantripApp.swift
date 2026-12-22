@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panelWindow: PanelWindow?
     private var launchFinished = false
     private var setupRequested = false
+    private var reopenRequested = false
 
     func bind(manager: DaemonManager) {
         guard self.manager == nil else { return }
@@ -53,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             await manager.setup.launch()
             launchFinished = true
-            if setupRequested { openSetup() }
+            if setupRequested { openSetup() } else if reopenRequested { reopen() }
         }
     }
 
@@ -73,7 +74,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Opening Cantrip again is the way in when the menu bar has no room for the icon.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        guard let manager else { return false }
+        reopen()
+        return false
+    }
+
+    private func reopen() {
+        reopenRequested = true
+        guard launchFinished, let manager else { return }
+        reopenRequested = false
         if manager.setup.isVisible {
             setupWindow?.show()
         } else {
@@ -83,7 +91,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             panelWindow?.show()
         }
-        return false
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
