@@ -174,7 +174,7 @@ func queryJSON(v any, args ...string) error {
 func queryHyprctl(ctx context.Context, v any, args ...string) error {
 	full := append(append([]string{}, args...), "-j")
 	cmd := exec.CommandContext(ctx, "hyprctl", full...)
-	cmd.WaitDelay = 100 * time.Millisecond
+	cmd.WaitDelay = time.Second // A busy computer can need over 100 ms to finish reading the reply.
 	out, err := cmd.Output()
 	if err != nil {
 		return err

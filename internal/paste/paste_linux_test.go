@@ -237,7 +237,7 @@ func TestInsertClipboardDelivery(t *testing.T) {
 						t.Errorf("restoration skipped = %t, want %t", !ok, tc.skipRestore)
 					}
 					assertPasteError(t, restoreErr, tc.restoreErr)
-				case <-time.After(2 * time.Second):
+				case <-time.After(10 * time.Second):
 					t.Fatal("restoration did not finish")
 				}
 			} else if tc.restoreErr != "" || tc.skipRestore {
@@ -304,7 +304,7 @@ func TestQuickSecondDictationRestoresTheOriginalClipboard(t *testing.T) {
 		select {
 		case err := <-restored:
 			assertPasteError(t, err, "")
-		case <-time.After(3 * time.Second):
+		case <-time.After(10 * time.Second):
 			t.Fatal("restoration did not finish")
 		}
 	}

@@ -22,7 +22,8 @@ import (
 
 const (
 	utf8TextMIME         = "text/plain;charset=utf-8"
-	clipboardOpTimeout   = 300 * time.Millisecond
+	clipboardOpTimeout   = 2 * time.Second // Bounds a stalled app or helper; a busy computer can need over 300 ms.
+	clipboardPipeTimeout = time.Second
 	maxClipboardText     = 1 << 20
 	wtypeShortcutTimeout = time.Second
 )
@@ -129,7 +130,7 @@ func Insert(text, mode string, dest platform.Destination) (<-chan error, error) 
 }
 
 func checkFocused(dest platform.Destination) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), clipboardOpTimeout)
 	defer cancel()
 	return dest.CheckFocused(ctx)
 }
@@ -246,7 +247,7 @@ func writeClipboard(ctx context.Context, mime string, text []byte) error {
 		args = []string{"--type", mime}
 	}
 	cmd := exec.CommandContext(ctx, "wl-copy", args...)
-	cmd.WaitDelay = 100 * time.Millisecond // Bound a stalled stdin pipe after cancellation.
+	cmd.WaitDelay = clipboardPipeTimeout // Bound a stalled stdin pipe after cancellation.
 	cmd.Stdin = bytes.NewReader(text)
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("wl-copy failed: %w", err)
@@ -356,7 +357,7 @@ func clipboardOutput(ctx context.Context, limit int, args ...string) (out, stder
 	stdout := boundedClipboardOutput{max: limit}
 	failure := boundedClipboardOutput{max: 4096}
 	cmd := exec.CommandContext(ctx, "wl-paste", args...)
-	cmd.WaitDelay = 100 * time.Millisecond
+	cmd.WaitDelay = clipboardPipeTimeout
 	cmd.Stdout, cmd.Stderr = &stdout, &failure
 	err = cmd.Run()
 	// Run can report the process exit instead of the pipe write error.
