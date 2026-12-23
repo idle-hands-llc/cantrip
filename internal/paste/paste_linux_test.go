@@ -149,6 +149,8 @@ func TestInsertClipboardDelivery(t *testing.T) {
 	const sensitive = "x-kde-passwordManagerHint\n" + plain
 	const flowed = "text/plain;format=flowed\n" + plain
 	const shortcut = "<-M>\n<ctrl>\n<-k>\n<v>\n<-m>\n<ctrl>\n"
+	const screenshot = "\x89PNG\r\n\x1a\n\xff\x00\n"
+	largeImage := screenshot + strings.Repeat("x", maxClipboardText)
 	const terminalShortcut = "<-M>\n<ctrl>\n<-M>\n<shift>\n<-k>\n<v>\n<-m>\n<shift>\n<-m>\n<ctrl>\n"
 	for _, tc := range []struct {
 		name, focus, types, source      string
@@ -173,12 +175,17 @@ func TestInsertClipboardDelivery(t *testing.T) {
 		{name: "truncated list stderr", setup: map[string]string{"empty-stderr": "No selection\n" + strings.Repeat("x", 4096)}, truncated: true},
 		{name: "truncated payload stdout", types: plain, setup: map[string]string{"payload-stdout": strings.Repeat("x", maxClipboardText+1)}, clip: original, restoredTypes: plain, truncated: true},
 		{name: "truncated payload stderr", types: plain, setup: map[string]string{"payload-stderr": strings.Repeat("x", 4097)}, clip: original, restoredTypes: plain, truncated: true},
-		{name: "image only", types: "image/png\n", wantErr: "no clipboard text", clip: original, restoredTypes: "image/png\n", forbiddenClipboardEvents: []string{"payload-accessed"}},
+		{name: "screenshot is restored", types: "image/png\n", source: screenshot, keys: shortcut, clip: screenshot, restoredTypes: "image/png\n", writes: 2},
+		{name: "image larger than the text limit", types: "image/png\n", source: largeImage, keys: shortcut, clip: largeImage, restoredTypes: "image/png\n", writes: 2},
+		{name: "browser image restores as PNG", types: "image/bmp\nimage/png\ntext/html\n", source: screenshot, keys: shortcut, clip: screenshot, restoredTypes: "image/png\n", writes: 2},
+		{name: "plain text wins over an image", types: "image/png\n" + plain, keys: shortcut, clip: original, restoredTypes: plain, writes: 2},
+		{name: "image the app does not provide", types: "image/png\n", setup: map[string]string{"clip": ""}, wantErr: "could not save", restoredTypes: "image/png\n"},
+		{name: "neither text nor image", types: "text/uri-list\n", wantErr: "could not save", clip: original, restoredTypes: "text/uri-list\n", forbiddenClipboardEvents: []string{"payload-accessed"}},
 		{name: "sensitive clipboard is not read", types: sensitive, wantErr: "sensitive", clip: original, restoredTypes: sensitive, forbiddenClipboardEvents: []string{"payload-accessed"}},
-		{name: "legacy STRING is not relabeled", types: "STRING\n", source: "caf\xe9", wantErr: "no clipboard text", clip: "caf\xe9", restoredTypes: "STRING\n", forbiddenClipboardEvents: []string{"payload-accessed"}},
-		{name: "legacy charset is refused", types: "text/plain;charset=iso-8859-1\n", source: "caf\xe9", wantErr: "no clipboard text", clip: "caf\xe9", restoredTypes: "text/plain;charset=iso-8859-1\n", forbiddenClipboardEvents: []string{"payload-accessed"}},
+		{name: "legacy STRING is not relabeled", types: "STRING\n", source: "caf\xe9", wantErr: "could not save", clip: "caf\xe9", restoredTypes: "STRING\n", forbiddenClipboardEvents: []string{"payload-accessed"}},
+		{name: "legacy charset is refused", types: "text/plain;charset=iso-8859-1\n", source: "caf\xe9", wantErr: "could not save", clip: "caf\xe9", restoredTypes: "text/plain;charset=iso-8859-1\n", forbiddenClipboardEvents: []string{"payload-accessed"}},
 		{name: "invalid UTF-8 plain text", types: "text/plain\n", source: "caf\xe9", wantErr: "UTF-8", clip: "caf\xe9", restoredTypes: "text/plain\n"},
-		{name: "unreadable text", types: plain, setup: map[string]string{"read-error": ""}, wantErr: "no clipboard text", clip: original, restoredTypes: plain},
+		{name: "unreadable text", types: plain, setup: map[string]string{"read-error": ""}, wantErr: "could not save", clip: original, restoredTypes: plain},
 		{name: "changed snapshot", types: plain, setup: map[string]string{"pending-clip": "new copy"}, wantErr: "clipboard changed", clip: "new copy", restoredTypes: plain},
 		{name: "offer changes between snapshot list and payload", types: plain, setup: map[string]string{"offer-on-snapshot-payload": rich}, wantErr: "clipboard changed", clip: original, restoredTypes: rich},
 		{name: "offer changes during prewrite recheck", types: plain, setup: map[string]string{"offer-on-prewrite-payload": rich}, wantErr: "clipboard changed", clip: original, restoredTypes: rich},

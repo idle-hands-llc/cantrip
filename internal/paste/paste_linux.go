@@ -25,6 +25,7 @@ const (
 	clipboardOpTimeout   = 2 * time.Second // Bounds a stalled app or helper; a busy computer can need over 300 ms.
 	clipboardPipeTimeout = time.Second
 	maxClipboardText     = 1 << 20
+	maxClipboardImage    = 64 << 20
 	wtypeShortcutTimeout = time.Second
 )
 
@@ -56,7 +57,8 @@ func Copy(ctx context.Context, text string) error {
 // Users should leave the intended field active until delivery: a window is not a field or
 // chat thread, and apps may act on pasted text. A dispatched shortcut is not proof of insertion.
 // Wayland has no atomic compare-and-swap here: identical external copies can be indistinguishable,
-// and focus or selection can still change after the last check. Only plain text is restored.
+// and focus or selection can still change after the last check. Only plain text is restored,
+// or an image when there is no plain text.
 // The optional restoration channel delivers a result separate from dispatch, or closes
 // without one when the clipboard no longer matches the write.
 func Insert(text, mode string, dest platform.Destination) (<-chan error, error) {
@@ -94,10 +96,10 @@ func Insert(text, mode string, dest platform.Destination) (<-chan error, error) 
 	}
 	saved, err := readClipboard(nil)
 	if err != nil {
-		return nil, fmt.Errorf("no clipboard text could be saved: %w", err)
+		return nil, fmt.Errorf("could not save the clipboard: %w", err)
 	}
-	if !utf8.Valid(saved.text) {
-		return nil, errors.New("no clipboard text could be saved: plain text is not valid UTF-8")
+	if !isImage(saved.mime) && !utf8.Valid(saved.data) {
+		return nil, errors.New("could not save the clipboard: plain text is not valid UTF-8")
 	}
 	seq, err = replaceClipboard(seq, saved, text, dest)
 	if seq == 0 {
@@ -157,7 +159,7 @@ func replaceClipboard(seq uint64, saved clipboardSelection, text string, dest pl
 	if err != nil {
 		return 0, fmt.Errorf("could not recheck clipboard before replacement: %w", err)
 	}
-	if !bytes.Equal(current.text, saved.text) {
+	if !bytes.Equal(current.data, saved.data) {
 		return 0, fmt.Errorf("%w before replacement", errClipboardChanged)
 	}
 	if err := checkFocused(dest); err != nil {
@@ -214,7 +216,7 @@ func verifyClipboardWrite(text string, types []string) ([]string, error) {
 		})
 	})
 	// A successful payload read can establish a mismatch even if relisting failed.
-	if current.mime != "" && !bytes.Equal(current.text, []byte(text)) {
+	if current.mime != "" && !bytes.Equal(current.data, []byte(text)) {
 		return nil, errClipboardChanged
 	}
 	return current.types, err
@@ -230,25 +232,25 @@ func restoreClipboard(seq uint64, saved clipboardSelection, text string, types [
 	if err != nil {
 		return fmt.Errorf("could not verify clipboard for restoration: %w", err)
 	}
-	if slices.Equal(currentTypes, saved.types) && bytes.Equal(saved.text, []byte(text)) {
+	if slices.Equal(currentTypes, saved.types) && bytes.Equal(saved.data, []byte(text)) {
 		return nil // The saved selection already matches, including after a failed write.
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), clipboardOpTimeout)
 	defer cancel()
-	if err := writeClipboard(ctx, saved.mime, saved.text); err != nil {
+	if err := writeClipboard(ctx, saved.mime, saved.data); err != nil {
 		return fmt.Errorf("could not restore clipboard: %w", err)
 	}
 	return nil
 }
 
-func writeClipboard(ctx context.Context, mime string, text []byte) error {
+func writeClipboard(ctx context.Context, mime string, data []byte) error {
 	args := []string{"--clear"}
 	if mime != "" {
 		args = []string{"--type", mime}
 	}
 	cmd := exec.CommandContext(ctx, "wl-copy", args...)
 	cmd.WaitDelay = clipboardPipeTimeout // Bound a stalled stdin pipe after cancellation.
-	cmd.Stdin = bytes.NewReader(text)
+	cmd.Stdin = bytes.NewReader(data)
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("wl-copy failed: %w", err)
 	}
@@ -258,7 +260,7 @@ func writeClipboard(ctx context.Context, mime string, text []byte) error {
 type clipboardSelection struct {
 	types []string
 	mime  string
-	text  []byte
+	data  []byte
 }
 
 func readClipboard(acceptTypes func([]string) bool) (clipboardSelection, error) {
@@ -279,14 +281,18 @@ func readClipboard(acceptTypes func([]string) bool) (clipboardSelection, error) 
 		if strings.EqualFold(offered, "x-kde-passwordManagerHint") {
 			return clipboardSelection{}, errors.New("clipboard is marked sensitive")
 		}
-		if p := plainTextPriority(offered); p > priority {
+		if p := formatPriority(offered); p > priority {
 			selected, priority = offered, p
 		}
 	}
 	if selected == "" {
-		return clipboardSelection{}, errors.New("clipboard has no UTF-8-compatible plain-text format")
+		return clipboardSelection{}, errors.New("it has no UTF-8 plain text or image")
 	}
-	text, _, readErr := clipboardOutput(ctx, maxClipboardText, "--no-newline", "--type", selected)
+	limit := maxClipboardText
+	if isImage(selected) {
+		limit = maxClipboardImage
+	}
+	data, _, readErr := clipboardOutput(ctx, limit, "--no-newline", "--type", selected)
 	// A MIME request can land on a different owner than the list request did.
 	// Check even on a payload error so a detected change is never retried.
 	after, err := listClipboardTypes(ctx)
@@ -294,9 +300,12 @@ func readClipboard(acceptTypes func([]string) bool) (clipboardSelection, error) 
 		return clipboardSelection{}, errClipboardChanged
 	}
 	if readErr != nil {
-		return clipboardSelection{types: types}, fmt.Errorf("wl-paste could not read plain text: %w", readErr)
+		return clipboardSelection{types: types}, fmt.Errorf("wl-paste could not read %s: %w", selected, readErr)
 	}
-	return clipboardSelection{types, selected, text}, err
+	if isImage(selected) && len(data) == 0 {
+		return clipboardSelection{types: types}, errors.New("the app that copied the image did not provide it")
+	}
+	return clipboardSelection{types, selected, data}, err
 }
 
 func listClipboardTypes(ctx context.Context) ([]string, error) {
@@ -317,12 +326,20 @@ func listClipboardTypes(ctx context.Context) ([]string, error) {
 	return types, nil
 }
 
-func plainTextPriority(offered string) int {
+func isImage(mime string) bool { return strings.HasPrefix(mime, "image/") }
+
+// formatPriority ranks the formats that can be restored; zero means none.
+func formatPriority(offered string) int {
 	switch offered {
 	case utf8TextMIME:
-		return 3
+		return 5
 	case "UTF8_STRING":
+		return 4
+	case "image/png":
 		return 2
+	}
+	if isImage(offered) {
+		return 1
 	}
 	kind, params, err := mime.ParseMediaType(offered)
 	if err != nil || kind != "text/plain" {
@@ -330,11 +347,11 @@ func plainTextPriority(offered string) int {
 	}
 	if charset, specified := params["charset"]; specified {
 		if strings.EqualFold(charset, "utf-8") {
-			return 2
+			return 4
 		}
 		return 0
 	}
-	return 1
+	return 3
 }
 
 var errClipboardOutputTooLarge = errors.New("clipboard read exceeded size limit")
