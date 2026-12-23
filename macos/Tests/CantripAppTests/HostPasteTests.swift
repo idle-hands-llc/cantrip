@@ -218,6 +218,24 @@ final class HostPasteTests: XCTestCase {
         XCTAssertEqual(restored.first?.data(forType: binary), Data([0, 1]))
     }
 
+    func testSlowAppPastesTheDictationNotThePreviousClipboard() throws {
+        let f = Fixture()
+        _ = f.board.clearContents()
+        XCTAssertTrue(f.board.setString("previous", forType: .string))
+        var waited: useconds_t = 0
+        var pasted: String?
+        f.onWait = { [unowned f] in
+            guard !f.keys.isEmpty else { return }
+            waited += $0
+            if waited >= 1_000_000, pasted == nil { pasted = f.board.string(forType: .string) }
+        }
+        let result = try deliver(f, token: try f.paste.captureDestination().get(), text: "dictated")
+        XCTAssertNil(result.dispatch)
+        XCTAssertEqual(pasted ?? f.board.string(forType: .string), "dictated")
+        XCTAssertEqual(try result.restored?.get(), true)
+        XCTAssertEqual(f.board.string(forType: .string), "previous")
+    }
+
     func testUnreadableRepresentationIsSkippedButUnreadableItemOrBoardIsNotModified() throws {
         let f = Fixture()
         let missing = NSPasteboard.PasteboardType("dev.cantrip.unavailable")

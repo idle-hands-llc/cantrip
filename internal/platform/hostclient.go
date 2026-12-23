@@ -181,7 +181,8 @@ func sendHostPaste(sockPath, destination, text string) (<-chan error, error) {
 		return nil, errors.New("unknown Stop destination")
 	}
 	// Give the host the same dispatch cutoff so a stalled snapshot cannot paste late.
-	deadline := time.Now().Add(600 * time.Millisecond)
+	// It must outlast the host's clipboard restoration for a dictation just before this one.
+	deadline := time.Now().Add(3 * time.Second)
 	req, err := json.Marshal(map[string]string{
 		"action":               "paste_guarded",
 		"destination":          destination,
@@ -225,7 +226,7 @@ func sendHostPaste(sockPath, destination, text string) (<-chan error, error) {
 	go func() {
 		defer conn.Close()
 		defer close(restored)
-		if err := conn.SetReadDeadline(time.Now().Add(600 * time.Millisecond)); err != nil {
+		if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
 			restored <- err
 			return
 		}

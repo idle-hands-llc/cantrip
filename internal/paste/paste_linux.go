@@ -30,6 +30,7 @@ const (
 var (
 	pasteSeq            atomic.Uint64
 	clipMu              sync.Mutex
+	insertMu            sync.Mutex // Held until restoration, so the next Insert saves the original clipboard.
 	errClipboardChanged = errors.New("clipboard changed")
 )
 
@@ -79,6 +80,13 @@ func Insert(text, mode string, dest platform.Destination) (<-chan error, error) 
 		return nil, errors.New("dictation is too large to verify the clipboard write")
 	}
 
+	insertMu.Lock()
+	restoring := false
+	defer func() {
+		if !restoring {
+			insertMu.Unlock()
+		}
+	}()
 	seq := pasteSeq.Load()
 	if err := checkFocused(dest); err != nil {
 		return nil, err
@@ -106,9 +114,11 @@ func Insert(text, mode string, dest platform.Destination) (<-chan error, error) 
 	// A failed write can have published, and a failed readback can be transient.
 	// In either case, the worker gets one guarded read to verify and restore, but no keys were sent.
 	restored := make(chan error, 1)
+	restoring = true
 	go func() {
+		defer insertMu.Unlock()
 		if attemptedKeys {
-			time.Sleep(180 * time.Millisecond) // Give the app time to read the dictation.
+			time.Sleep(time.Second) // A slow app that reads after the restore would paste the old clipboard.
 		}
 		defer close(restored)
 		if err := restoreClipboard(seq, saved, text, writtenTypes); !errors.Is(err, errClipboardChanged) {

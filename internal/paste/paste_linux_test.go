@@ -279,6 +279,40 @@ func TestInsertClipboardDelivery(t *testing.T) {
 	}
 }
 
+func TestQuickSecondDictationRestoresTheOriginalClipboard(t *testing.T) {
+	const original = "copied before dictating"
+	dir := newPasteTest(t)
+	pasteTestWrite(t, dir, "focus", editorFocus)
+	pasteTestWrite(t, dir, "types", "text/plain;charset=utf-8\n")
+	pasteTestWrite(t, dir, "clip", original)
+	dest, err := platform.CurrentDestination(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []<-chan error
+	for _, text := range []string{"first dictation", "second dictation"} {
+		restored, err := Insert(text, "clipboard", dest)
+		if err != nil || restored == nil {
+			t.Fatalf("%s was not pasted: %v", text, err)
+		}
+		if got := pasteTestRead(t, dir, "at-keys"); got != text {
+			t.Fatalf("pasted %q, want %q", got, text)
+		}
+		results = append(results, restored)
+	}
+	for _, restored := range results {
+		select {
+		case err := <-restored:
+			assertPasteError(t, err, "")
+		case <-time.After(3 * time.Second):
+			t.Fatal("restoration did not finish")
+		}
+	}
+	if got := pasteTestRead(t, dir, "clip"); got != original {
+		t.Fatalf("clipboard = %q, want %q", got, original)
+	}
+}
+
 func TestInsertDirectTyping(t *testing.T) {
 	for _, tc := range []struct{ text, focus, wantErr, keys string }{
 		{"--literal text é", editorFocus, "", "<-->\n<--literal text é>\n"},
