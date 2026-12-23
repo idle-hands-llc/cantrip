@@ -38,6 +38,21 @@ extension NSPasteboard: HostPasteboard {
     }
 }
 
+/// Supplies the dictation when an app reads it, so the old clipboard is not restored too early.
+private final class Transcript: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
+    private let text: String
+    private let lock = NSLock()
+    private var read = false
+    var wasRead: Bool { lock.withLock { read } }
+
+    init(_ text: String) { self.text = text }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        item.setString(text, forType: type)
+        lock.withLock { read = true }
+    }
+}
+
 final class HostPaste {
     static let injectedEventTag: Int64 = 0x43414E54524950
 
@@ -107,6 +122,7 @@ final class HostPaste {
     /// The change count detects intervening copies; it cannot make check-and-write atomic.
     func deliver(token: String, text: String, deadline: Date, dispatched: (HostPasteError?, Bool) -> Void,
                  restored: (Result<Bool, HostPasteError>) -> Void) {
+        let transcript = Transcript(text)
         queue.sync {
             var mutation: (board: HostPasteboard, count: Int, snapshot: [NSPasteboardItem], keys: [CGEvent])?
             var error: HostPasteError? = {
@@ -127,8 +143,8 @@ final class HostPaste {
                 let pb = self.board()
                 let count = pb.changeCount
                 guard let snapshot = snapshotItems(pb) else { return .clipboardUnreadable }
-                let transcript = NSPasteboardItem()
-                guard transcript.setString(text, forType: .string) else { return .clipboardWriteFailed }
+                let item = NSPasteboardItem()
+                guard item.setDataProvider(transcript, forTypes: [.string]) else { return .clipboardWriteFailed }
                 return DispatchQueue.main.sync {
                     let allowed = canPost()
                     if let error = checkDestination(token) { return error }
@@ -140,7 +156,7 @@ final class HostPaste {
                     mutation = (pb, cleared, snapshot, keys)
                     guard pb.changeCount == cleared else { return .clipboardChanged }
                     guard now() < deadline else { return .dispatchExpired }
-                    return pb.writeObjects([transcript]) ? nil : .clipboardWriteFailed
+                    return pb.writeObjects([item]) ? nil : .clipboardWriteFailed
                 }
             }()
 
@@ -165,7 +181,16 @@ final class HostPaste {
             dispatched(error, mutation != nil)
 
             guard let (board, count, snapshot, _) = mutation else { return }
-            if error == nil { wait(220_000) } // Give the receiving application time to read the board.
+            if error == nil {
+                // Another process may read first, so always allow the receiving app some time.
+                wait(500_000)
+                var waited = 500_000
+                while !transcript.wasRead, board.changeCount == count, waited < 2_000_000 {
+                    wait(20_000)
+                    waited += 20_000
+                }
+                if waited > 500_000 { wait(50_000) } // Let a read that just started finish.
+            }
             restored(DispatchQueue.main.sync {
                 defer {
                     clipboardMutation = false
