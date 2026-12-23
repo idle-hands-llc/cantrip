@@ -140,6 +140,8 @@ struct CantripMenuBarIcon: View {
             return true
         }
         image.isTemplate = true
+        // The menu bar ignores SwiftUI accessibility labels here, so name the image for VoiceOver.
+        image.accessibilityDescription = stopped ? "Cantrip, stopped" : active ? "Cantrip, active" : "Cantrip"
         return image
     }
 }
@@ -207,6 +209,7 @@ struct PanelView: View {
             HStack {
                 CantripMenuBarIcon(active: manager.isActive, stopped: !manager.startupSucceeded || !manager.daemonRunning)
                     .foregroundStyle(manager.isActive ? Color.accentColor : Color.primary)
+                    .accessibilityHidden(true)
                 Text("CANTRIP")
                     .font(.system(.body, design: .monospaced).bold())
                 Spacer()

@@ -89,8 +89,8 @@ These revisions are the upstream snapshots inspected for the audit. They are not
 | Model and variant | Reviewed snapshot and source | License |
 | --- | --- | --- |
 | NVIDIA Parakeet TDT 0.6B v3 (source weights, not downloaded directly) | [NVIDIA model card](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/tree/541d1f99c6b0c3cd0b11a95167540bb8edefd82b) | CC BY 4.0, NVIDIA |
-| Linux ONNX int8 (default) | [Ivan Stupakov's ONNX conversion](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/tree/12905fe4f1766394867ef901b8ef4673a1f4fe2b), `nemo-parakeet-tdt-0.6b-v3`; quantized encoder and decoder/joint, `nemo128.onnx` and vocabulary | CC BY 4.0, NVIDIA and ONNX conversion by Ivan Stupakov |
-| Linux ONNX FP32 and FP16 (explicit quantization overrides) | [Same ONNX snapshot](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/tree/12905fe4f1766394867ef901b8ef4673a1f4fe2b), unquantized encoder/decoder and encoder data or `*.fp16.onnx` encoder/decoder | CC BY 4.0, NVIDIA and ONNX conversion by Ivan Stupakov |
+| Linux ONNX int8 (default) | [Ivan Stupakov's ONNX conversion](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/tree/2b137ccbd5ba5421c1e1391a227af0ab94a9beb5), `nemo-parakeet-tdt-0.6b-v3`; quantized encoder and decoder/joint, `nemo128.onnx` and vocabulary | CC BY 4.0, NVIDIA and ONNX conversion by Ivan Stupakov |
+| Linux ONNX FP32 and FP16 (explicit quantization overrides) | [Same ONNX snapshot](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/tree/2b137ccbd5ba5421c1e1391a227af0ab94a9beb5), unquantized encoder/decoder and encoder data or `*.fp16.onnx` encoder/decoder | CC BY 4.0, NVIDIA and ONNX conversion by Ivan Stupakov |
 | Mac Core ML `.v3`, default int8 encoder | [FluidInference Core ML conversion](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/tree/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe), `Encoder`, `Preprocessor`, `Decoder`, `JointDecisionv3` Core ML models and Parakeet v3 vocabulary | CC BY 4.0, NVIDIA and Core ML conversion by FluidInference |
 
 ## External runtime and packaging components
