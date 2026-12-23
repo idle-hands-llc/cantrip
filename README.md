@@ -77,7 +77,7 @@ To remove Cantrip, run **`cantrip setup --remove` first**. On Linux, also remove
 
 - **Local by default:** Fresh setup uses on-device recognition, an empty custom vocabulary, and no text cleanup. Once the model is ready, dictation can run offline. Cantrip preserves existing routing: configured remote recognition may send audio and optional remote cleanup may send text, including on retry. [Verify the running daemon's route](docs/usage.md#verify-the-running-daemons-route) if you aren't sure.
 - **Local retention:** Cantrip keeps up to five completed recordings that reached recognition, including successes. They have no time expiry. There is no transcript history, but runtime state can contain the last full transcript. See [retention and erasure](docs/usage.md#erasing-private-data).
-- **Insertion is best effort:** Cantrip can't distinguish fields in one window. On Linux it only restores plain-text clipboard content and refuses to replace an unreadable or image-only clipboard during automatic paste. See [paste and clipboard limits](docs/usage.md#paste-and-clipboard-limits).
+- **Insertion is best effort:** Cantrip can't distinguish fields in one window. On Linux it restores plain text or an image to the clipboard after an automatic paste, and refuses to paste if it can't save what is there. See [paste and clipboard limits](docs/usage.md#paste-and-clipboard-limits).
 - **Custom themes:** Both platforms accept [local GLSL themes](docs/usage.md#custom-themes-on-linux-and-macos). They are trusted GPU code, not sandboxed. Authoring requires additional tools; a graphics driver may reject a compiled theme even after validation.
 
 ## Build from source
