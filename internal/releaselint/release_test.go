@@ -315,6 +315,9 @@ func TestReleaseBuildDryRun(t *testing.T) {
 					t.Errorf("%s = %s, want %s", key, got, want)
 				}
 			}
+			if got, want := mustRun(t, root, nil, filepath.Join(app, "MacOS", "cantrip"), "--version"), "cantrip "+f.version; got != want {
+				t.Errorf("CLI version = %q, want %q", got, want)
+			}
 			for _, binary := range []string{"CantripApp", "cantrip"} {
 				exe := filepath.Join(app, "MacOS", binary)
 				if got := mustRun(t, root, nil, "lipo", "-archs", exe); got != "arm64" {

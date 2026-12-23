@@ -41,6 +41,7 @@ check_package() {
 
   pacman -U --noconfirm "$package" | tee /tmp/cantrip-install.log
   grep -F 'first-run setup' /tmp/cantrip-install.log
+  [[ $(runuser -u builder -- cantrip --version) == "cantrip $(sed -n 's/^_version=//p' PKGBUILD)" ]]
   for notice in LICENSE THIRD_PARTY_NOTICES.md; do
     cmp "src/"cantrip-*/"$notice" "/usr/share/licenses/cantrip/$notice"
   done

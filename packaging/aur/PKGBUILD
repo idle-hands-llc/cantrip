@@ -18,7 +18,7 @@ build() {
   cd "$srcdir/$pkgname-$_version" || return
   export CGO_CPPFLAGS="$CPPFLAGS" CGO_CFLAGS="$CFLAGS" CGO_CXXFLAGS="$CXXFLAGS" CGO_LDFLAGS="$LDFLAGS"
   export GOFLAGS='-buildmode=pie -mod=readonly -modcacherw'
-  make build QSB=/usr/lib/qt6/bin/qsb
+  make build QSB=/usr/lib/qt6/bin/qsb VERSION="$_version"
 }
 
 package() {

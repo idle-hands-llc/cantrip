@@ -39,7 +39,7 @@ verify_release_app() {
 }
 
 release_sign() (
-  local scratch=$1 output=$2 number=$3 password keychain identity list entry
+  local scratch=$1 output=$2 number=$3 tag=$4 password keychain identity list entry
   local -a search=()
   keychain="$scratch/signing.keychain-db"
   password=$(openssl rand -hex 24)
@@ -61,7 +61,7 @@ release_sign() (
   identity=$(security find-identity -v -p codesigning "$keychain" |
     awk '/"Developer ID Application:/ { identity = $2; count++ } END { if (count == 1) print identity; else exit 1 }')
   unset RELEASE_DEVELOPER_ID_P12 RELEASE_DEVELOPER_ID_PASSWORD RELEASE_NOTARY_KEY_BASE64 RELEASE_NOTARY_KEY_ID RELEASE_NOTARY_ISSUER_ID
-  bash "$release_root/macos/scripts/bundle.sh" --release "$identity" "$keychain" "$output" "$base_version" "$number"
+  bash "$release_root/macos/scripts/bundle.sh" --release "$identity" "$keychain" "$output" "${tag#v}" "$number"
 )
 
 release_notarize() {
@@ -102,7 +102,7 @@ build_release() (
   # mktemp protects credentials; the distributed bundle must be readable by other users.
   umask 022
   if [[ $dry_run == true ]]; then
-    bash "$release_root/macos/scripts/bundle.sh" --ad-hoc "$output" "$base_version" "$number"
+    bash "$release_root/macos/scripts/bundle.sh" --ad-hoc "$output" "${tag#v}" "$number"
     git -C "$release_root" archive HEAD | gzip -n > "$scratch/source.tar.gz"
     source_sha=$(release_sha256 "$scratch/source.tar.gz")
   else
@@ -110,7 +110,7 @@ build_release() (
     : "${RELEASE_NOTARY_KEY_BASE64:?}" "${RELEASE_NOTARY_KEY_ID:?}" "${RELEASE_NOTARY_ISSUER_ID:?}"
     source_sha=${SOURCE_SHA256:-}
     if [[ -z $source_sha ]]; then source_sha=$(release_source_sha256 "$tag" "$scratch"); fi
-    release_sign "$scratch" "$output" "$number"
+    release_sign "$scratch" "$output" "$number" "$tag"
   fi
   verify_release_app "$output/Cantrip.app" "$scratch"
   if [[ $dry_run != true ]]; then release_notarize "$scratch" "$output/Cantrip.app"; fi
