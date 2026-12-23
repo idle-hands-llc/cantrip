@@ -26,10 +26,15 @@ release_xcode() {
 }
 
 verify_release_app() {
-  local app=$1 scratch=$2 notice excluded
+  local app=$1 scratch=$2 tag=$3 notice excluded reported
   for notice in LICENSE THIRD_PARTY_NOTICES.md; do
     cmp "$release_root/$notice" "$app/Contents/Resources/$notice"
   done
+  reported=$("$app/Contents/MacOS/cantrip" --version)
+  if [[ $reported != "cantrip ${tag#v}" ]]; then
+    release_error "app reports '$reported', expected 'cantrip ${tag#v}'"
+    return 1
+  fi
   excluded=$(find "$app" \( -iname '*lexicon*' -o -iname '*tts*.bundle' -o -iname '*diariz*' -o -iname '*nemotextprocessing*' -o -iname '*text_processing_rs*' \) -print)
   xcrun nm -j "$app/Contents/MacOS/CantripApp" > "$scratch/host-symbols"
   if [[ -n $excluded ]] || grep -q '^_nemo_' "$scratch/host-symbols"; then
@@ -112,7 +117,7 @@ build_release() (
     if [[ -z $source_sha ]]; then source_sha=$(release_source_sha256 "$tag" "$scratch"); fi
     release_sign "$scratch" "$output" "$number" "$tag"
   fi
-  verify_release_app "$output/Cantrip.app" "$scratch"
+  verify_release_app "$output/Cantrip.app" "$scratch" "$tag"
   if [[ $dry_run != true ]]; then release_notarize "$scratch" "$output/Cantrip.app"; fi
   ditto -c -k --sequesterRsrc --keepParent "$output/Cantrip.app" "$output/$asset"
   (cd "$output" && shasum -a 256 "$asset" > "$asset.sha256")
