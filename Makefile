@@ -2,6 +2,8 @@ USER_PREFIX := $(HOME)/.local
 BIN := $(USER_PREFIX)/bin/cantrip
 PREFIX ?= /usr/local
 DESTDIR ?=
+# Release packages pass the version; source builds take it from Git.
+VERSION :=
 UV_BIN ?= $(PREFIX)/bin/uv
 QSB ?= $(CANTRIP_QSB)
 ASR_FILES := local-asr/server.py local-asr/pyproject.toml local-asr/uv.lock
@@ -25,7 +27,7 @@ linux-renderer:
 	$(CXX) -std=c++17 -fPIC $(CPPFLAGS) $(CXXFLAGS) -o $(LINUX_RENDERER) overlay/cantrip-theme-render.cpp $(LDFLAGS) $$flags
 
 build: shader linux-renderer
-	go build -trimpath -o bin/cantrip ./cmd/cantrip
+	go build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/cantrip ./cmd/cantrip
 
 build-darwin:
 	GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o bin/cantrip-darwin-arm64 ./cmd/cantrip

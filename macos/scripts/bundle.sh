@@ -9,6 +9,7 @@ swift_has_required_version() {
 
 bundle() {
   local root mac_dir build_dir swift_dir identity keychain version=0.1.0 build=1
+  local cli_version='' # Empty for source builds, which take the version from Git.
   local app new_app swift_bin shader
   local -a signing=(--force --options runtime --timestamp=none)
   root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
@@ -25,7 +26,7 @@ bundle() {
       identity=-
       build_dir=$2
       swift_dir="$build_dir/swift"
-      if (($# == 4)); then version=$3; build=$4; fi
+      if (($# == 4)); then version=$3; build=$4; cli_version=$version; fi
       ;;
     --identity:3)
       identity=$2
@@ -39,6 +40,7 @@ bundle() {
       swift_dir="$build_dir/swift"
       version=$5
       build=$6
+      cli_version=$version
       signing=(--force --options runtime --timestamp --keychain "$keychain")
       ;;
     *)
@@ -47,7 +49,7 @@ bundle() {
       ;;
   esac
   if [[ $build_dir != /* || ( $1 != --ad-hoc && ! $identity =~ ^[[:xdigit:]]{40}$ ) ||
-    ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! $build =~ ^[1-9][0-9]*$ ]]; then
+    ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ || ! $build =~ ^[1-9][0-9]*$ ]]; then
     echo 'cantrip: invalid bundle identity, build path or version' >&2
     return 2
   fi
@@ -64,7 +66,7 @@ bundle() {
   new_app="$build_dir/new/Cantrip.app"
 
   echo '[cantrip] building Go daemon (darwin/arm64)...'
-  (cd "$root" && GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o "$build_dir/cantrip" ./cmd/cantrip)
+  (cd "$root" && GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$cli_version" -o "$build_dir/cantrip" ./cmd/cantrip)
 
   echo '[cantrip] building Swift host (release)...'
   local -a swift_build=(swift build --package-path "$mac_dir" --scratch-path "$swift_dir" -c release)
@@ -107,7 +109,7 @@ bundle() {
     <key>CFBundleVersion</key>
     <string>$build</string>
     <key>CFBundleShortVersionString</key>
-    <string>$version</string>
+    <string>${version%%-*}</string>
     <key>CFBundleExecutable</key>
     <string>CantripApp</string>
     <key>CFBundleIconFile</key>

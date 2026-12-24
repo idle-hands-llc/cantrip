@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -26,6 +27,20 @@ import (
 	"github.com/idle-hands-llc/cantrip/internal/setup"
 	"github.com/idle-hands-llc/cantrip/internal/themes"
 )
+
+// version is the release tag without its v. Release builds set it with -ldflags.
+var version string
+
+// buildVersion falls back to the version Go records from Git in a source build.
+func buildVersion() string {
+	if version != "" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+	return "unknown"
+}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -79,6 +94,8 @@ func main() {
 			fmt.Fprintln(os.Stderr, "cantrip:", err)
 			os.Exit(1)
 		}
+	case "version", "--version":
+		fmt.Println("cantrip", buildVersion())
 	case "-h", "--help", "help":
 		usage()
 	default:
@@ -137,6 +154,7 @@ Usage: cantrip <command> [flags]
   setup           Start or resume setup (--status --json, --remove)
   restart         Restart Cantrip while idle
   serve           Run the background dictation daemon
+  version         Print the installed version (or: --version)
 
 Recognition and cleanup:
   Text cleanup is off by default. When enabled, it can send recognized text
