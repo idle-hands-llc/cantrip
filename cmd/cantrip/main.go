@@ -428,6 +428,9 @@ func runStatus(args []string) {
 		cleanupEnabled, cleanupModel = res.State.PostProcessEnabled, res.State.PostProcessModel
 	}
 	if cleanupEnabled {
+		if daemonRunning && res.State.PostProcessDegraded {
+			cleanupModel += " · " + ansi("33", "degraded (skipped until it works again)")
+		}
 		row("cleanup", cleanupModel)
 	} else {
 		row("cleanup", ansi("2", "off"))

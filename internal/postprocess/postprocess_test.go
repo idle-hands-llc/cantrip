@@ -3,7 +3,9 @@ package postprocess
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -242,6 +244,73 @@ func TestRunRefusesRedirects(t *testing.T) {
 			}
 			if requests.Load() != 1 || redirected.Load() != 0 {
 				t.Errorf("requests = %d, redirected = %d; want one request and no redirect", requests.Load(), redirected.Load())
+			}
+		})
+	}
+}
+
+func TestCheckSendsCleanupRequestOnlyIfServerIsUp(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		getCode, reply   int
+		wantPosts        int32
+		wantStillFailing bool
+	}{
+		{"server down", http.StatusBadGateway, http.StatusOK, 0, true},
+		{"server up, model down", http.StatusMethodNotAllowed, http.StatusServiceUnavailable, 1, true},
+		{"server up, login rejected", http.StatusUnauthorized, http.StatusUnauthorized, 1, true},
+		{"working", http.StatusMethodNotAllowed, http.StatusOK, 1, false},
+		{"working, GET not implemented", http.StatusNotImplemented, http.StatusOK, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var posts atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					if r.Header.Get("Authorization") != "" {
+						t.Error("the server check sent the API key")
+					}
+					w.WriteHeader(tc.getCode)
+					return
+				}
+				posts.Add(1)
+				w.WriteHeader(tc.reply)
+				_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"This is a test."}}]}`)
+			}))
+			defer srv.Close()
+			err := Check(context.Background(), config.PostProcessConfig{Enabled: true, Endpoint: srv.URL, Model: "m", APIKey: "test-key"})
+			if errors.Is(err, ErrUnavailable) != tc.wantStillFailing || (err != nil) != tc.wantStillFailing {
+				t.Errorf("Check = %v, want still failing = %t", err, tc.wantStillFailing)
+			}
+			if posts.Load() != tc.wantPosts {
+				t.Errorf("sent %d cleanup requests, want %d", posts.Load(), tc.wantPosts)
+			}
+		})
+	}
+}
+
+func TestOnlyServiceFailuresAreUnavailable(t *testing.T) {
+	stalled := make(chan struct{})
+	for _, tc := range []struct {
+		name    string
+		handler http.HandlerFunc
+		want    bool
+	}{
+		{"timeout", func(http.ResponseWriter, *http.Request) { <-stalled }, true},
+		{"rate limit", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }, true},
+		{"rejected transcript", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }, false},
+		{"output limit", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"length","message":{"content":"cut"}}]}`)
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(tc.handler)
+			defer srv.Close()
+			if tc.name == "timeout" {
+				defer close(stalled)
+			}
+			_, err := Run(context.Background(), "hello", config.PostProcessConfig{Enabled: true, Endpoint: srv.URL, Model: "m", TimeoutSec: 1}, nil)
+			if err == nil || errors.Is(err, ErrUnavailable) != tc.want {
+				t.Errorf("Run = %v, want unavailable = %t", err, tc.want)
 			}
 		})
 	}

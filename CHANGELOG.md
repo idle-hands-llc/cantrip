@@ -15,6 +15,7 @@
 
 - Fresh setup uses local Parakeet v3 recognition, an empty custom vocabulary, and no text cleanup. Existing recognition and cleanup settings are preserved. Optional remote recognition and cleanup remain available.
 - Press the shortcut to start and stop; Escape cancels where available. Insertion checks the destination window at Stop and does not retarget or submit. Clipboard restoration is best effort.
+- If optional text cleanup stops responding, for example when a VPN drops, dictations skip it and paste the recognized text right away until a background check finds it working again.
 - The latest five completed recordings that reached recognition stay local, including successes. `cantrip copy` copies the last successful text; `cantrip retry` transcribes the newest unresolved take with current settings and copies it without pasting.
 
 ### Glow
