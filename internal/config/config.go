@@ -85,6 +85,7 @@ endpoint = "https://openrouter.ai/api/v1/responses"
 model = "thinkingmachines/inkling-2-mini"
 # Benchmarks and automatic backup models were removed. One cleanup call uses the
 # original recognition text on failure; an offline service may take timeout_sec to fail.
+# Later dictations then skip cleanup until a background check finds it working again.
 # Prefer api_key_env to keep secrets out of config.toml (or set api_key directly; file is chmod 0600).
 # Cantrip.app reads the variable from your login shell, so an export in your shell profile is enough.
 api_key_env = "OPENROUTER_API_KEY"

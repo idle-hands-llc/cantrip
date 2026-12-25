@@ -54,12 +54,14 @@ type StateSnapshot struct {
 	Sounds             bool   `json:"sounds"`
 	PostProcessEnabled bool   `json:"postprocess_enabled"`
 	PostProcessModel   string `json:"postprocess_model"`
-	LastText           string `json:"last_text"`
-	LastError          string `json:"last_error"`
-	LastLatencyMs      int64  `json:"last_latency_ms"`
-	LastASRLatencyMs   int64  `json:"last_asr_latency_ms"`
-	LastLLMLatencyMs   int64  `json:"last_llm_latency_ms"`
-	UpdatedAt          int64  `json:"updated_at"`
+	// Cleanup is failing, so dictations skip it until a background check succeeds.
+	PostProcessDegraded bool   `json:"postprocess_degraded"`
+	LastText            string `json:"last_text"`
+	LastError           string `json:"last_error"`
+	LastLatencyMs       int64  `json:"last_latency_ms"`
+	LastASRLatencyMs    int64  `json:"last_asr_latency_ms"`
+	LastLLMLatencyMs    int64  `json:"last_llm_latency_ms"`
+	UpdatedAt           int64  `json:"updated_at"`
 }
 
 type Response struct {
@@ -113,6 +115,7 @@ type Daemon struct {
 	armEscapeFn       func(string, string) dictationEscapeLease
 	transcribeRouteFn func(context.Context, []byte, config.Config) (asr.Result, error)
 	postprocessFn     func(context.Context, string, config.PostProcessConfig, []string) (string, error)
+	checkCleanupFn    func(context.Context, config.PostProcessConfig) error
 	destinationFn     func(context.Context) (platform.Destination, error)
 	pasteFn           func(string, string, platform.Destination) (<-chan error, error)
 	copyFn            func(context.Context, string) error
@@ -161,6 +164,7 @@ type Daemon struct {
 
 	recordingAudio   recordingAudio
 	recordingCleanup cleanupSettings
+	cleanupOutage    *config.PostProcessConfig // The settings that are failing, or nil.
 	previewOwner     *previewLease
 	previewDaemonID  string // Initialized under mu on first ordinary preview.
 	previewCancel    context.CancelFunc
@@ -209,6 +213,7 @@ func New(configPath, hyprLuaPath, cliBinPath, statePath, sockPath string, ov ove
 		armEscapeFn:        armDictationEscape,
 		transcribeRouteFn:  asr.TranscribeWithRoute,
 		postprocessFn:      postprocess.Run,
+		checkCleanupFn:     postprocess.Check,
 		destinationFn:      platform.CurrentDestination,
 		pasteFn:            paste.Insert,
 		copyFn:             paste.Copy,
@@ -259,38 +264,39 @@ func (d *Daemon) snapshotUnlocked() StateSnapshot {
 		}
 	}
 	return StateSnapshot{
-		RequestedStyle:     requested,
-		ThemeStyle:         themeID,
-		ThemeStatus:        themeStatus,
-		ThemeError:         d.themeError,
-		Session:            d.sessionSeq,
-		PreviewOwner:       previewOwner,
-		PreviewMode:        previewMode,
-		PID:                os.Getpid(),
-		Phase:              d.phase,
-		Hotkey:             d.cfg.Hotkey,
-		Endpoint:           activeEp,
-		Model:              activeModel,
-		ASRMode:            d.cfg.EffectiveASRMode(),
-		ASRPrefer:          d.cfg.EffectiveASRPrefer(),
-		LocalEndpoint:      localEp,
-		LocalModel:         localModel,
-		RemoteEndpoint:     remoteEp,
-		RemoteModel:        remoteModel,
-		LastASRKind:        d.lastASRKind,
-		LastASRFallback:    d.lastASRFallback,
-		GlowTarget:         d.cfg.GlowTarget,
-		GlowStyle:          d.cfg.GlowStyle,
-		PasteMode:          d.cfg.PasteMode,
-		Sounds:             d.cfg.Sounds,
-		PostProcessEnabled: d.cfg.PostProcess.Enabled,
-		PostProcessModel:   d.cfg.PostProcess.ResolvedModel(),
-		LastText:           d.lastText,
-		LastError:          strings.TrimSpace(d.lastError + " " + d.hotkeyErr),
-		LastLatencyMs:      d.lastLatencyMs,
-		LastASRLatencyMs:   d.lastASRLatencyMs,
-		LastLLMLatencyMs:   d.lastLLMLatencyMs,
-		UpdatedAt:          time.Now().Unix(),
+		RequestedStyle:      requested,
+		ThemeStyle:          themeID,
+		ThemeStatus:         themeStatus,
+		ThemeError:          d.themeError,
+		Session:             d.sessionSeq,
+		PreviewOwner:        previewOwner,
+		PreviewMode:         previewMode,
+		PID:                 os.Getpid(),
+		Phase:               d.phase,
+		Hotkey:              d.cfg.Hotkey,
+		Endpoint:            activeEp,
+		Model:               activeModel,
+		ASRMode:             d.cfg.EffectiveASRMode(),
+		ASRPrefer:           d.cfg.EffectiveASRPrefer(),
+		LocalEndpoint:       localEp,
+		LocalModel:          localModel,
+		RemoteEndpoint:      remoteEp,
+		RemoteModel:         remoteModel,
+		LastASRKind:         d.lastASRKind,
+		LastASRFallback:     d.lastASRFallback,
+		GlowTarget:          d.cfg.GlowTarget,
+		GlowStyle:           d.cfg.GlowStyle,
+		PasteMode:           d.cfg.PasteMode,
+		Sounds:              d.cfg.Sounds,
+		PostProcessEnabled:  d.cfg.PostProcess.Enabled,
+		PostProcessModel:    d.cfg.PostProcess.ResolvedModel(),
+		PostProcessDegraded: d.cleanupDegradedLocked(d.cfg.PostProcess),
+		LastText:            d.lastText,
+		LastError:           strings.TrimSpace(d.lastError + " " + d.hotkeyErr),
+		LastLatencyMs:       d.lastLatencyMs,
+		LastASRLatencyMs:    d.lastASRLatencyMs,
+		LastLLMLatencyMs:    d.lastLLMLatencyMs,
+		UpdatedAt:           time.Now().Unix(),
 	}
 }
 
@@ -894,25 +900,37 @@ func (d *Daemon) finishTranscription(ctx context.Context, cancel context.CancelF
 		return
 	}
 	var llmMs int64
-	var ppWarn string
+	var ppWarn, cleanupStatus string // The warning notifies once; the status stays in last_error.
+	var outage *config.PostProcessConfig
 	if cleanup.config.Enabled {
 		d.mu.Lock()
 		stale := ctx.Err() != nil || d.canceled || d.sessionSeq != seq
+		degraded := d.cleanupDegradedLocked(cleanup.config)
 		d.mu.Unlock()
 		if stale {
 			return
 		}
-		run := d.postprocessFn
-		if run == nil {
-			run = postprocess.Run
-		}
-		tLLM := time.Now()
-		cleaned, ppErr := run(ctx, text, cleanup.config, cleanup.vocabulary)
-		llmMs = time.Since(tLLM).Milliseconds()
-		if ppErr == nil && strings.TrimSpace(cleaned) != "" {
-			text = cleaned
+		if degraded {
+			cleanupStatus = cleanupUnavailable
 		} else {
-			ppWarn = "postprocess failed (used raw ASR)"
+			run := d.postprocessFn
+			if run == nil {
+				run = postprocess.Run
+			}
+			tLLM := time.Now()
+			cleaned, ppErr := run(ctx, text, cleanup.config, cleanup.vocabulary)
+			llmMs = time.Since(tLLM).Milliseconds()
+			switch {
+			case ppErr == nil && strings.TrimSpace(cleaned) != "":
+				text = cleaned
+			case errors.Is(ppErr, postprocess.ErrUnavailable):
+				outage = &cleanup.config
+				cleanupStatus = cleanupUnavailable
+				ppWarn = cleanupUnavailable + " Dictations will skip it until it works again."
+			default:
+				ppWarn = "postprocess failed (used raw ASR)"
+				cleanupStatus = ppWarn
+			}
 		}
 	}
 
@@ -928,7 +946,10 @@ func (d *Daemon) finishTranscription(ctx context.Context, cancel context.CancelF
 		_, recordingWarning = d.retainRecording(seq, wavBytes, true)
 	}
 	d.lastText = text
-	d.lastError = strings.TrimSpace(ppWarn + " " + recordingWarning)
+	if outage != nil {
+		d.cleanupOutage = outage
+	}
+	d.lastError = strings.TrimSpace(cleanupStatus + " " + recordingWarning)
 	d.lastASRKind = result.Kind
 	d.lastASRFallback = result.Fallback
 	d.lastLatencyMs = totalMs
@@ -1151,6 +1172,7 @@ func (d *Daemon) ServeForever() error {
 
 	fmt.Printf("[cantrip] listening on %s\n", d.sockPath)
 	defer d.finishServing()
+	go d.watchCleanup(sigCtx, cleanupCheckInterval)
 	if d.configPath != "" {
 		go d.watchConfig(sigCtx, configPollInterval)
 	}

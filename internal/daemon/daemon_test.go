@@ -508,7 +508,11 @@ func TestCleanupFailureDeliversWholeRawDictationAndRetry(t *testing.T) {
 					t.Fatalf("retry: %+v", res)
 				}
 				waitForRetryTestWorker(t, done)
-				if copied != raw || requests.Load() != 2 {
+				wantRequests := int32(2)
+				if result.status == http.StatusBadGateway {
+					wantRequests = 1 // The service is down, so the retry skips it.
+				}
+				if copied != raw || requests.Load() != wantRequests {
 					t.Errorf("Retry: got %d total requests, full raw copy = %t, ending intact = %t", requests.Load(), copied == raw, strings.HasSuffix(copied, ending))
 				}
 				status := d.HandleCommand("status").State

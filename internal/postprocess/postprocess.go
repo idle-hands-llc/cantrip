@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,7 +18,15 @@ import (
 
 const anthropicVersion = "2023-06-01"
 
+// ErrUnavailable marks a failure of the cleanup service itself, not of one transcript.
+var ErrUnavailable = errors.New("cleanup service unavailable")
+
+// connectTimeout is short so that a dropped VPN rarely costs a dictation the whole timeout_sec.
+const connectTimeout = 2 * time.Second
+
 var sharedTransport = &http.Transport{
+	DialContext:         (&net.Dialer{Timeout: connectTimeout}).DialContext,
+	TLSHandshakeTimeout: connectTimeout,
 	MaxIdleConns:        8,
 	MaxIdleConnsPerHost: 4,
 	IdleConnTimeout:     90 * time.Second,
@@ -103,8 +113,39 @@ func stripTranscriptTags(s string) string {
 	return strings.TrimSpace(out)
 }
 
+// Check reports ErrUnavailable until the cleanup service works again. It first asks whether the
+// server answers at all, without the API key. Only then does it send a cleanup request, which
+// has fixed text and never a dictation.
+func Check(ctx context.Context, cfg config.PostProcessConfig) error {
+	sharedTransport.CloseIdleConnections() // A connection from before a VPN drop can stay dead.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSpace(cfg.Endpoint), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := newClient(5 * time.Second).Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	resp.Body.Close()
+	// Any other answer shows the server is up, including 401, 405 or 501 from one that rejects GET.
+	if resp.StatusCode >= 500 && resp.StatusCode != http.StatusNotImplemented {
+		return fmt.Errorf("%w: HTTP %d", ErrUnavailable, resp.StatusCode)
+	}
+	_, err = Run(ctx, "this is a test", cfg, nil)
+	return err
+}
+
+func newClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Transport:     sharedTransport,
+		Timeout:       timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
 // Run makes one cleanup request using Responses, Chat Completions, or Messages.
-// On error, the caller should deliver the raw transcript.
+// On error, the caller should deliver the raw transcript. ErrUnavailable means the next
+// transcript would probably fail too.
 func Run(ctx context.Context, rawText string, cfg config.PostProcessConfig, vocab []string) (string, error) {
 	if !cfg.Enabled || strings.TrimSpace(rawText) == "" {
 		return rawText, nil
@@ -180,23 +221,29 @@ func Run(ctx context.Context, rawText string, cfg config.PostProcessConfig, voca
 
 	// Don't let the transport replay a cleanup POST after it has consumed the body.
 	req.GetBody = nil
-	client := &http.Client{
-		Transport:     sharedTransport,
-		Timeout:       timeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	resp, err := client.Do(req)
+	resp, err := newClient(timeout).Do(req)
 	if err != nil {
-		return "", err
+		if ctx.Err() != nil { // The caller canceled; the service may be fine.
+			return "", err
+		}
+		return "", fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	switch {
+	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+	case resp.StatusCode == http.StatusBadRequest, resp.StatusCode == http.StatusRequestEntityTooLarge,
+		resp.StatusCode == http.StatusUnprocessableEntity: // The server may accept a different transcript.
 		return "", fmt.Errorf("postprocess HTTP %d", resp.StatusCode)
+	default:
+		return "", fmt.Errorf("%w: HTTP %d", ErrUnavailable, resp.StatusCode)
 	}
 	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return "", err
+		if ctx.Err() != nil {
+			return "", err
+		}
+		return "", fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 
 	if format == "responses" {
