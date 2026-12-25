@@ -113,7 +113,7 @@ func stripTranscriptTags(s string) string {
 	return strings.TrimSpace(out)
 }
 
-// Check reports ErrUnavailable until the cleanup service works again. It first asks whether the
+// Check returns nil once the cleanup service works again. It first asks whether the
 // server answers at all, without the API key. Only then does it send a cleanup request, which
 // has fixed text and never a dictation.
 func Check(ctx context.Context, cfg config.PostProcessConfig) error {

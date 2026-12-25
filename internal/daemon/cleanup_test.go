@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -31,11 +32,14 @@ func TestDictationsSkipFailingCleanupUntilItRecovers(t *testing.T) {
 		return "clean", nil
 	}
 	d.checkCleanupFn = func(context.Context, config.PostProcessConfig) error {
-		checks.Add(1)
-		if !up.Load() {
-			return down
+		if up.Load() {
+			checks.Add(1)
+			return nil
 		}
-		return nil
+		if checks.Add(1)%2 == 0 {
+			return errors.New("blank output") // Reachable, but still not working.
+		}
+		return down
 	}
 	notices := make(chan string, 8)
 	d.notifyFn = func(_, body string) { notices <- body }
@@ -69,7 +73,7 @@ func TestDictationsSkipFailingCleanupUntilItRecovers(t *testing.T) {
 	receive(t, notices)
 
 	go d.watchCleanup(ctx, 5*time.Millisecond)
-	for deadline := time.Now().Add(3 * time.Second); checks.Load() < 2; time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(3 * time.Second); checks.Load() < 4; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the outage was not checked repeatedly")
 		}

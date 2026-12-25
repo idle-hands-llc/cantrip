@@ -2,13 +2,11 @@ package daemon
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"strings"
 	"time"
 
 	"github.com/idle-hands-llc/cantrip/internal/config"
-	"github.com/idle-hands-llc/cantrip/internal/postprocess"
 )
 
 const (
@@ -44,11 +42,11 @@ func (d *Daemon) watchCleanup(ctx context.Context, interval time.Duration) {
 			if ctx.Err() != nil {
 				return
 			}
-			if errors.Is(err, postprocess.ErrUnavailable) {
+			if err != nil { // Even an unusable answer means dictations would still fail.
 				continue
 			}
 		}
-		// The service answered, or the settings changed.
+		// The check succeeded, or the settings changed.
 		d.mu.Lock()
 		if d.cleanupOutage != outage {
 			d.mu.Unlock()
