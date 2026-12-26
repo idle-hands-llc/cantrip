@@ -88,16 +88,17 @@ final class ThemeGalleryTests: XCTestCase {
         let window = try XCTUnwrap(NSApp.windows.first { $0.title == "Cantrip" && $0.isVisible })
         defer { window.close() }
         try await waitUntil { manager.pickerCatalog.catalog != nil }
+        let empty = try await settledFrame(window)
         manager.state.last_text = "The quick brown fox jumps over the lazy dog, then stops to check that all three lines of this transcript fit."
-        try await Task.sleep(for: .milliseconds(500))
-        let before = window.frame
+        try await waitUntil { window.frame.height > empty.height + 30 }
+        let before = try await settledFrame(window)
         window.appearance = NSAppearance(named: .aqua)
         try await capture("panel-no-error-light", window: window)
 
         manager.cliError = "Automatic delivery: destination changed. Run cantrip copy for the full text. "
             + String(repeating: "Cantrip could not save the recording. ", count: 6)
         try await waitUntil { window.frame.height > before.height + 60 }
-        try await Task.sleep(for: .milliseconds(500))
+        _ = try await settledFrame(window)
         let scroll = try XCTUnwrap(scrollView(in: XCTUnwrap(window.contentView)))
         XCTAssertLessThanOrEqual(try XCTUnwrap(scroll.documentView).frame.height, scroll.contentView.bounds.height + 1,
                                  "the error made the panel scroll")
@@ -388,6 +389,19 @@ final class ThemeGalleryTests: XCTestCase {
         let deadline = ContinuousClock.now + .seconds(30)
         while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(25)) }
         _ = try XCTUnwrap(condition() ? true : nil, "Timed out waiting for the picker", file: file, line: line)
+    }
+
+    /// The window's frame once it has kept one size for 20 checks in a row.
+    @MainActor
+    private func settledFrame(_ window: NSWindow) async throws -> NSRect {
+        var last = window.frame
+        var same = 0
+        try await waitUntil {
+            same = window.frame == last ? same + 1 : 0
+            last = window.frame
+            return same >= 20
+        }
+        return last
     }
 
     @MainActor
