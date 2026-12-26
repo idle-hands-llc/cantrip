@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class SetupWindow: NSObject, NSWindowDelegate {
     private let setup: SetupLaunch
-    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 510, height: 565),
+    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 590),
                                   styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     private weak var previousKeyWindow: NSWindow?
     private var hasShown = false
@@ -21,7 +21,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         host.sizingOptions = []
         window.contentViewController = host
         window.contentMinSize = NSSize(width: 340, height: 390)
-        window.setContentSize(NSSize(width: 510, height: 565))
+        window.setContentSize(NSSize(width: 500, height: 590))
         window.delegate = self
         setup.$isVisible.removeDuplicates().sink { [weak self] visible in
             guard let self else { return }
@@ -68,24 +68,24 @@ final class SetupWindow: NSObject, NSWindowDelegate {
 private struct SetupView: View {
     @ObservedObject var setup: SetupLaunch
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var changingHotkey = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Dictation checklist").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Text(setup.isReady ? "Ready to dictate" : "Check or repair what Cantrip needs to dictate.")
-            }
-            .padding([.horizontal, .top], 24)
-            .padding(.bottom, 14)
-
-            Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    SetupHero(progress: progress, title: headline, detail: summary, hotkey: setup.isReady ? activeHotkey : nil)
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.5), value: progress)
                     entryStatus
-                    ForEach(SetupLaunch.Step.allCases, id: \.self) { row($0) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(SetupLaunch.Step.allCases, id: \.self) { step in
+                            if step != SetupLaunch.Step.allCases.first { Divider().padding(.leading, 54) }
+                            row(step)
+                        }
+                    }
+                    .setupCard()
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 14)
+                .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.visible)
@@ -99,13 +99,39 @@ private struct SetupView: View {
                         .keyboardShortcut(.defaultAction)
                 }
                 Spacer()
-                Button("Close") { setup.dismiss() }
+                Button(setup.isReady ? "Done" : "Close") { setup.dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
-            .padding(.horizontal, 24)
+            .controlSize(.large)
+            .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .tint(SetupStyle.violet)
+        .onChange(of: setup.isVisible) { changingHotkey = false }
+    }
+
+    private var readyCount: Int { SetupLaunch.Step.allCases.count { state(for: $0).1 } }
+
+    /// The glow only closes once everything is ready, even if every row passes on its own.
+    private var progress: Double {
+        setup.isReady ? 1 : min(0.92, Double(readyCount) / Double(SetupLaunch.Step.allCases.count))
+    }
+
+    private var headline: String {
+        if setup.isReady { return "Ready to dictate" }
+        if setup.problem != nil { return "Setup hit a problem" }
+        return setup.notice == nil ? "Set up Cantrip" : "Setup has changed"
+    }
+
+    private var summary: String {
+        if setup.isReady { return "Press to start, then again to insert the text." }
+        return "\(readyCount) of \(SetupLaunch.Step.allCases.count) checks ready"
+    }
+
+    private var activeHotkey: String? {
+        if case .active(let binding) = setup.hotkeyState { return binding }
+        return nil
     }
 
     @ViewBuilder private var entryStatus: some View {
@@ -116,6 +142,8 @@ private struct SetupView: View {
                 Button("Retry Setup") { Task { await setup.retrySetup() } }
                     .keyboardShortcut(.defaultAction).disabled(setup.isWorking)
             }
+            .padding(14)
+            .setupCard()
         } else if let notice = setup.notice {
             VStack(alignment: .leading, spacing: 6) {
                 switch notice {
@@ -126,6 +154,8 @@ private struct SetupView: View {
                     diagnostic(message)
                 }
             }
+            .padding(14)
+            .setupCard()
         } else if setup.isWorking, setup.activeStep == nil {
             Text("Checking setup…")
         }
@@ -142,34 +172,76 @@ private struct SetupView: View {
 
     private func row(_ step: SetupLaunch.Step) -> some View {
         let (status, ready) = state(for: step)
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: ready ? "checkmark.circle" : "circle")
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Text(title(for: step)).font(.headline).accessibilityAddTraits(.isHeader)
-            }
-            rowBody(step, status: status).padding(.leading, 23)
+        return HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol(for: step))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(ready ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                .frame(width: 30, height: 30)
+                .background(ready ? AnyShapeStyle(SetupStyle.violet.gradient) : AnyShapeStyle(.quaternary), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            rowBody(step, status: status, ready: ready)
         }
+        .padding(12)
     }
 
     @ViewBuilder
-    private func rowBody(_ step: SetupLaunch.Step, status: String) -> some View {
-        let details = rowDetails(step, status: status)
-        if setup.notice == nil, setup.problem == nil, let action = action(for: step) {
-            let button = Button(action) { Task { await setup.perform(step) } }.disabled(!setup.canAct)
+    private func rowBody(_ step: SetupLaunch.Step, status: String, ready: Bool) -> some View {
+        let details = VStack(alignment: .leading, spacing: 2) {
+            Text(title(for: step)).font(.headline).accessibilityAddTraits(.isHeader)
+            rowDetails(step, status: status)
+        }
+        let canRepair = setup.notice == nil && setup.problem == nil
+        if canRepair, let action = action(for: step) {
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    details.frame(minWidth: 180, maxWidth: .infinity, alignment: .leading)
-                    button.fixedSize()
+                HStack(spacing: 12) {
+                    details.frame(minWidth: 180, idealWidth: 180, maxWidth: .infinity, alignment: .leading)
+                    actionButton(action, step).fixedSize()
                 }
-                VStack(alignment: .leading, spacing: 5) { details; button }
+                VStack(alignment: .leading, spacing: 8) { details; actionButton(action, step) }
             }
         } else {
-            VStack(alignment: .leading, spacing: 5) {
-                details
-                if step == .hotkey, setup.notice == nil, setup.problem == nil { hotkeyEditor }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    details.frame(maxWidth: .infinity, alignment: .leading)
+                    if step == .hotkey, canRepair, let activeHotkey {
+                        Button(changingHotkey ? "Cancel" : "Change") {
+                            if changingHotkey { setup.hotkey = activeHotkey }
+                            changingHotkey.toggle()
+                        }
+                        .accessibilityLabel(changingHotkey ? "Cancel hotkey change" : "Change hotkey")
+                        .disabled(!setup.canAct)
+                    }
+                    if ready {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.white, .green)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .frame(minHeight: 30)
+                if step == .hotkey, canRepair, changingHotkey || !ready { hotkeyEditor }
             }
+        }
+    }
+
+    /// Only the next unfinished step stands out.
+    @ViewBuilder
+    private func actionButton(_ label: String, _ step: SetupLaunch.Step) -> some View {
+        let button = Button(label) { Task { await setup.perform(step) } }.disabled(!setup.canAct)
+        if step == SetupLaunch.Step.allCases.first(where: { !state(for: $0).1 }) {
+            button.buttonStyle(.borderedProminent)
+        } else {
+            button
+        }
+    }
+
+    private func symbol(for step: SetupLaunch.Step) -> String {
+        switch step {
+        case .microphone: return "mic.fill"
+        case .accessibility: return "accessibility"
+        case .hotkey: return "keyboard.fill"
+        case .model: return "waveform"
+        case .loginItem: return "power"
         }
     }
 
@@ -187,7 +259,7 @@ private struct SetupView: View {
             } else if step == .hotkey, case .inactive = setup.hotkeyState {
                 diagnostic(status)
             } else {
-                Text(status).fixedSize(horizontal: false, vertical: true)
+                Text(status).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let problem = setup.rowProblems[step] { diagnostic(problem) }
             if setup.activeStep == step, step != .model || setup.model == .idle || setup.model == .ready {
@@ -206,11 +278,20 @@ private struct SetupView: View {
 
     private var hotkeyField: some View {
         TextField("Dictation hotkey", text: $setup.hotkey, prompt: Text("CTRL + SPACE"))
-            .onSubmit { Task { await setup.perform(.hotkey) } }
+            .textFieldStyle(.roundedBorder)
+            .onSubmit { saveHotkeyChange() }
     }
 
     private var saveHotkey: some View {
-        Button("Save Hotkey") { Task { await setup.perform(.hotkey) } }
+        Button("Save Hotkey") { saveHotkeyChange() }
+    }
+
+    private func saveHotkeyChange() {
+        Task {
+            await setup.perform(.hotkey)
+            // Keep the typed hotkey when setup stopped before saving it.
+            if setup.canAct, setup.rowProblems[.hotkey] == nil { changingHotkey = false }
+        }
     }
 
     private func diagnostic(_ value: String) -> some View {
@@ -296,5 +377,84 @@ private struct SetupView: View {
             default: return nil
             }
         }
+    }
+}
+
+private enum SetupStyle {
+    static let violet = Color(red: 0.45, green: 0.33, blue: 0.95)
+    static let glow = [Color(red: 0.45, green: 0.66, blue: 1), Color(red: 0.73, green: 0.65, blue: 1), Color(red: 0.95, green: 0.93, blue: 1)]
+}
+
+private extension View {
+    func setupCard() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quinary, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary))
+    }
+}
+
+/// A small screen whose edge lights up as checks pass, like the glow around the real one while dictating.
+private struct SetupHero: View {
+    let progress: Double
+    let title: String
+    let detail: String
+    let hotkey: String?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            CantripMark(bars: CantripMark.iconBars)
+                .stroke(.white.opacity(progress == 1 ? 1 : 0.7), style: StrokeStyle(lineWidth: 5.4, lineCap: .round, lineJoin: .round))
+                .frame(width: 65, height: 52)
+                .shadow(color: SetupStyle.glow[1].opacity(progress), radius: 12)
+                .accessibilityHidden(true)
+            Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            if let hotkey { HotkeyCaps(symbols: HostBridge.hotkeySymbols(hotkey)) }
+            Text(detail).foregroundStyle(.white.opacity(0.72))
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(.white)
+        .padding(.vertical, 26)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(LinearGradient(colors: [Color(red: 0.14, green: 0.14, blue: 0.19), Color(red: 0.05, green: 0.05, blue: 0.08)],
+                                         startPoint: .top, endPoint: .bottom))
+                RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.10), lineWidth: 2).padding(8)
+                edge(10).blur(radius: 9).opacity(0.7)
+                edge(2.5)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    private func edge(_ width: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 10)
+            .trim(from: 0, to: progress)
+            .stroke(LinearGradient(colors: SetupStyle.glow, startPoint: .bottomLeading, endPoint: .topTrailing),
+                    style: StrokeStyle(lineWidth: width, lineCap: .round))
+            .padding(8)
+    }
+}
+
+private struct HotkeyCaps: View {
+    let symbols: String
+
+    var body: some View {
+        let modifiers = symbols.prefix { "⌃⌥⇧⌘".contains($0) }
+        let caps = modifiers.map(String.init) + [String(symbols.dropFirst(modifiers.count))]
+        HStack(spacing: 5) {
+            ForEach(caps, id: \.self) { cap in
+                Text(cap)
+                    .font(.system(.body, design: .rounded).weight(.semibold))
+                    .padding(.horizontal, 9)
+                    .frame(minWidth: 30, minHeight: 28)
+                    .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.22)))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(symbols)
     }
 }

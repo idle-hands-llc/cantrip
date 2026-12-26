@@ -577,7 +577,7 @@ final class SetupLaunchTests: XCTestCase {
         fixture.accessibilityGranted = true
         fixture.microphoneGranted = true
         window.appearance = NSAppearance(named: .aqua)
-        window.setContentSize(NSSize(width: 510, height: 565))
+        window.setContentSize(NSSize(width: 500, height: 590))
         await setup.openSetup()
         XCTAssertTrue(window.isVisible)
         XCTAssertEqual(NSApp.windows.filter { $0.title == "Cantrip Setup" && $0.isVisible }, [window])

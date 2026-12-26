@@ -102,9 +102,8 @@ Panel {
   property bool asrSwitchPending: false
   property bool copyPending: false
   property bool copiedFeedback: false
-  property string keyboardAction: "toggle"
+  property string keyboardAction: "preview"
   readonly property var actionRows: [
-    { id: "toggle", label: root.phase === "listening" ? "STOP" : "RECORD", primary: true },
     { id: "preview", label: root.isPickerPreview ? "STOP PREVIEW" : "PREVIEW", primary: root.isPickerPreview },
     { id: "config", label: "CONFIG", primary: false }
   ]
@@ -679,10 +678,7 @@ Panel {
 
   function triggerAction(id) {
     if (!root.pathsReady) return
-    if (id === "toggle") {
-      root.close()
-      root.runCli(["toggle"])
-    } else if (id === "preview") {
+    if (id === "preview") {
       // Act on the displayed state, not the daemon's state when the command runs.
       var action = root.isPickerPreview ? "stop" : "start"
       if (action === "start" && root.configuredTheme === "none" && !root.queuedTheme && !root.savingTheme) return
@@ -971,7 +967,7 @@ Panel {
       root.probeAsrHealth()
     }
     Qt.callLater(root.refreshThemeCatalog)
-    root.keyboardAction = "toggle"
+    root.keyboardAction = "preview"
     root.cursorActive = false
   }
 
