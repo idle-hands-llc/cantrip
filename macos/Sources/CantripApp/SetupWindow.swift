@@ -205,7 +205,7 @@ private struct SetupView: View {
                     details.frame(maxWidth: .infinity, alignment: .leading)
                     if step == .hotkey, canRepair, let activeHotkey {
                         Button(changingHotkey ? "Cancel" : "Change") {
-                            setup.hotkey = activeHotkey
+                            if changingHotkey { setup.hotkey = activeHotkey }
                             changingHotkey.toggle()
                         }
                         .accessibilityLabel(changingHotkey ? "Cancel hotkey change" : "Change hotkey")
