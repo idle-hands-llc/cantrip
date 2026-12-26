@@ -157,6 +157,11 @@ struct PanelView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var detailsHeight: CGFloat = 480
 
+    /// Scroll only when the contents would not fit on the shortest screen, less the header and title bar.
+    private static var maxDetailsHeight: CGFloat {
+        max(200, (NSScreen.screens.map(\.visibleFrame.height).min() ?? 600) - 120)
+    }
+
     private var statusLabel: String {
         if !manager.startupSucceeded || !manager.daemonRunning { return "STOPPED" }
         switch manager.state.phase {
@@ -253,15 +258,13 @@ struct PanelView: View {
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { detailsHeight = $0 }
                 }
                 .scrollIndicators(.visible)
-                .frame(height: min(detailsHeight, 480))
+                .frame(height: min(detailsHeight, Self.maxDetailsHeight))
                 .onAppear { manager.openPanel(surface) }
                 .onDisappear { manager.closePicker(surface) }
-                // A click in a window would make Cantrip the paste destination. The menu leaves focus alone.
-                if surface == .panel {
-                    primaryButton(manager.state.phase == "listening" ? "Stop recording" : "Record") { manager.runCLI(["toggle"]) }
-                }
             } else {
-                primaryButton("Open Setup") { leave(openSetup) }
+                Button { leave(openSetup) } label: { Text("Open Setup").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
             }
         }
         .padding(14)
@@ -272,12 +275,6 @@ struct PanelView: View {
     private func leave(_ open: () -> Void) {
         open()
         if surface == .panel { dismiss() }
-    }
-
-    private func primaryButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(title).frame(maxWidth: .infinity) }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
     }
 
     private var panelDetails: some View {
