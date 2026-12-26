@@ -239,6 +239,26 @@ final class SetupLaunchTests: XCTestCase {
     }
 
     @MainActor
+    func testCancelAfterRejectedHotkeyRestoresTheRunningOne() async {
+        let fixture = Fixture()
+        fixture.markCurrent()
+        fixture.tap = .enabled(fixture.hotkey, overridden: false)
+        let setup = fixture.makeLaunch()
+        await setup.launch()
+        await setup.openSetup()
+        setup.hotkey = "CTRL + NOPE"
+        await setup.perform(.hotkey)
+        XCTAssertNotNil(setup.rowProblems[.hotkey])
+        XCTAssertEqual(setup.hotkey, "CTRL + NOPE", "a rejected hotkey stays editable")
+
+        setup.cancelHotkeyChange()
+        XCTAssertEqual(setup.hotkey, fixture.hotkey)
+        XCTAssertEqual(setup.hotkeyState, .active(fixture.hotkey))
+        XCTAssertNil(setup.rowProblems[.hotkey])
+        XCTAssertFalse(fixture.commands.contains { $0.first == "config" })
+    }
+
+    @MainActor
     func testUnacknowledgedHotkeySaveRemainsPendingOnReopen() async {
         let fixture = Fixture()
         fixture.markCurrent()

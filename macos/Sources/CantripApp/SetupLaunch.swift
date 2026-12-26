@@ -324,6 +324,15 @@ final class SetupLaunch: ObservableObject {
         }
     }
 
+    /// Drops an unsaved hotkey, and any failure to save it, in favor of the one in use.
+    func cancelHotkeyChange() {
+        guard canAct else { return }
+        hotkey = suggestedHotkey
+        hotkeySaveFailed = false
+        rowProblems[.hotkey] = nil
+        hotkeyState = observeHotkey()
+    }
+
     func continueSetup() async {
         guard canContinue else { return }
         await serialize(step: status?.step) { [self] window in
