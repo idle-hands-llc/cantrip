@@ -121,7 +121,7 @@ private struct SetupView: View {
     private var headline: String {
         if setup.isReady { return "Ready to dictate" }
         if setup.problem != nil { return "Setup hit a problem" }
-        return setup.notice == nil ? "Let’s get you dictating" : "Setup has changed"
+        return setup.notice == nil ? "Set up Cantrip" : "Setup has changed"
     }
 
     private var summary: String {
