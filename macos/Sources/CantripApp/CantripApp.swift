@@ -112,7 +112,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// 4-bar waveform menu bar icon matching Linux `CantripIcon.qml`.
+/// The app icon's rune in a voice wave, on a 20 by 16 grid. Stroke it with round caps and joins.
+struct CantripMark: Shape {
+    struct Bar { let x, height: CGFloat }
+    static let iconBars = [Bar(x: 1.3, height: 2.8), Bar(x: 4.3, height: 6.6), Bar(x: 15.5, height: 6.6), Bar(x: 18.2, height: 2.8)]
+    let bars: [Bar]
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addLines([CGPoint(x: 7.6, y: 14.3), CGPoint(x: 7.6, y: 1.7), CGPoint(x: 13.1, y: 5.2)])
+        path.addLines([CGPoint(x: 7.6, y: 5.7), CGPoint(x: 13.1, y: 9.3)])
+        for bar in bars {
+            path.addLines([CGPoint(x: bar.x, y: 8 - bar.height / 2), CGPoint(x: bar.x, y: 8 + bar.height / 2)])
+        }
+        return path.applying(CGAffineTransform(scaleX: rect.width / 20, y: rect.height / 16))
+    }
+}
+
+/// `CantripMark` simplified for the menu bar. The bars grow while Cantrip is active.
 ///
 /// Drawn as a static template image: a MenuBarExtra label renders shapes as nothing, and animating
 /// it saturates the main thread, which starves the hotkey event tap and the overlay.
@@ -125,18 +142,15 @@ struct CantripMenuBarIcon: View {
     }
 
     private static func image(active: Bool, stopped: Bool) -> NSImage {
-        let heights: [CGFloat] = active ? [0.55, 0.95, 0.95, 0.55] : [0.38, 0.82, 0.62, 0.34]
-        let image = NSImage(size: NSSize(width: 18, height: 16), flipped: false) { rect in
-            NSColor.black.withAlphaComponent(stopped ? 0.35 : 1.0).setFill()
-            let barWidth: CGFloat = 2.2
-            let gap: CGFloat = 2
-            var x = (rect.width - (barWidth * 4 + gap * 3)) / 2
-            for h in heights {
-                let barHeight = max(4, h * 14)
-                let bar = NSRect(x: x, y: (rect.height - barHeight) / 2, width: barWidth, height: barHeight)
-                NSBezierPath(roundedRect: bar, xRadius: barWidth / 2, yRadius: barWidth / 2).fill()
-                x += barWidth + gap
-            }
+        let image = NSImage(size: NSSize(width: 20, height: 16), flipped: true) { rect in
+            let height: CGFloat = active ? 9 : 3
+            let mark = CantripMark(bars: [.init(x: 3, height: height), .init(x: 17, height: height)])
+            let glyph = NSBezierPath(cgPath: mark.path(in: rect).cgPath) // One path, so overlaps do not darken the faded icon.
+            glyph.lineWidth = 1.9
+            glyph.lineCapStyle = .round
+            glyph.lineJoinStyle = .round
+            NSColor.black.withAlphaComponent(stopped ? 0.35 : 1).setStroke()
+            glyph.stroke()
             return true
         }
         image.isTemplate = true
