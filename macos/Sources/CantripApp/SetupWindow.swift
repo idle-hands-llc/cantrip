@@ -289,7 +289,8 @@ private struct SetupView: View {
     private func saveHotkeyChange() {
         Task {
             await setup.perform(.hotkey)
-            if setup.rowProblems[.hotkey] == nil { changingHotkey = false }
+            // Keep the typed hotkey when setup stopped before saving it.
+            if setup.canAct, setup.rowProblems[.hotkey] == nil { changingHotkey = false }
         }
     }
 
