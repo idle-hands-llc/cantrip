@@ -46,6 +46,7 @@ Item {
   readonly property real beatTime: working ? 0.17 : tempo
   readonly property real morphTime: working ? 0.12 : active ? 0.3 : 0.18
 
+  property bool ready: false // The handlers below also fire while the icon is being created.
   property int rune: 0
   property var from: runes[0]
   property real beat: 1      // Seconds since the rune last began to change.
@@ -100,6 +101,7 @@ Item {
   }
 
   function restart() {
+    if (!ready) return
     if (still) {
       from = runes[0]
       rune = 0
@@ -126,6 +128,7 @@ Item {
     power = 0
   }
   Component.onCompleted: {
+    ready = true
     landed = 1 // Earlier landings are not news.
     if (active) restart()
   }
