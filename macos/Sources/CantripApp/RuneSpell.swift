@@ -158,7 +158,8 @@ final class RuneSpellView: NSView {
             began = now
             workedAt = next.act == .working ? 0 : .infinity
         }
-        perform(landed: last.map { next.deliveries > $0.deliveries } ?? false)
+        // A count that rose unseen belongs to an earlier dictation, so a new one never starts with the flash.
+        perform(landed: next.act != .speaking && last.map { next.deliveries > $0.deliveries } ?? false)
     }
 
     private func perform(landed: Bool = false) {
@@ -189,7 +190,7 @@ final class RuneSpellView: NSView {
             settle(wash, "opacity", 0, over: 0)
             settle(rune, "shadowColor", colors.accent, over: 0)
             settle(rune, "shadowRadius", active ? 2.5 : 0, over: fade)
-            settle(accentHalo, "opacity", active ? (working ? 0.57 : 0.32) : 0, over: working ? 1.4 : fade)
+            settle(accentHalo, "opacity", active ? (working ? 0.57 : 0.32) : 0, over: working && !still ? 1.4 : fade)
             settle(violetHalo, "opacity", 0, over: fade)
             // The bars shrink into the wisps, which fly home if nothing landed.
             settle(bars, "path", Self.bars(lit ? 0 : active ? 4.5 : 1.5), over: lit ? 0.2 : fade)
@@ -422,9 +423,11 @@ final class MenuBarSpell: ObservableObject {
 
     private func show(_ next: SpellState) {
         guard next != state else { return }
+        let last = state
         state = next
         let active = next.act == .speaking || next.act == .working
-        if active, !isPlaying { begin() }
+        // A quick retry can start and land between two polls, so a landing starts the spell too.
+        if active || next.deliveries > last.deliveries, !isPlaying { begin(from: last) }
         guard isPlaying, let view else { return }
         view.show(next)
         ending?.cancel()
@@ -437,11 +440,12 @@ final class MenuBarSpell: ObservableObject {
         }
     }
 
-    private func begin() {
+    private func begin(from last: SpellState) {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let button = Self.statusButton() else { return }
         if view?.superview !== button {
             view?.removeFromSuperview()
             let view = RuneSpellView(haloRadius: button.bounds.height / 2) // The menu bar cuts off anything taller.
+            view.show(last) // So it can tell when the count goes up.
             view.setAccessibilityElement(false)
             view.translatesAutoresizingMaskIntoConstraints = false
             button.addSubview(view)

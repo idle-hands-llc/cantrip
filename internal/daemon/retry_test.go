@@ -987,6 +987,9 @@ func TestRetryReportsRenameFailureAfterCopy(t *testing.T) {
 	if copied != "recovered text" || status.LastText != copied {
 		t.Errorf("rename failure lost recovered text: copied %q, latest %q", copied, status.LastText)
 	}
+	if status.Deliveries != 1 {
+		t.Errorf("%d deliveries after a successful copy, want 1", status.Deliveries)
+	}
 	if status.LastError == "" || notice == "" {
 		t.Errorf("rename failure not reported: status %q, notification %q", status.LastError, notice)
 	}

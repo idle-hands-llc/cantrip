@@ -1007,9 +1007,12 @@ func (d *Daemon) finishTranscription(ctx context.Context, cancel context.CancelF
 	if copyErr != nil {
 		fmt.Fprintf(os.Stderr, "[cantrip] copy recovered text: %v\n", copyErr)
 		deliveryErr = "Could not copy recovered text to the clipboard. " + keptHint
-	} else if err := resolveRecording(retryPath); err != nil {
-		fmt.Fprintf(os.Stderr, "[cantrip] mark retried recording resolved: %v\n", err)
-		deliveryErr = fmt.Sprintf("Recovered dictation copied to the clipboard, but Cantrip could not mark the WAV as resolved. Inspect %s while idle.", d.recordingsDir)
+	} else {
+		d.countDelivery()
+		if err := resolveRecording(retryPath); err != nil {
+			fmt.Fprintf(os.Stderr, "[cantrip] mark retried recording resolved: %v\n", err)
+			deliveryErr = fmt.Sprintf("Recovered dictation copied to the clipboard, but Cantrip could not mark the WAV as resolved. Inspect %s while idle.", d.recordingsDir)
+		}
 	}
 	if deliveryErr != "" {
 		d.mu.Lock()
@@ -1018,7 +1021,6 @@ func (d *Daemon) finishTranscription(ctx context.Context, cancel context.CancelF
 		d.notifyTranscriptionError(deliveryErr, cfg.Sounds)
 		return
 	}
-	d.countDelivery()
 	d.emitNotify("cantrip", "Recovered dictation copied to the clipboard; audio kept as a .wav.saved file")
 }
 
