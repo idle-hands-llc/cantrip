@@ -3,8 +3,9 @@ import QtQuick.Shapes
 import qs.Commons
 import qs.Commons as Commons
 
-// The app icon's rune between two bars, matching the Mac menu bar. While Cantrip listens, the rune
-// becomes other runes; while it transcribes they race; when the text lands it flares and settles.
+// The app icon's rune between two bars, matching the Mac menu bar. While Cantrip listens, the bars become
+// wisps that circle the rune, and each one that passes in front leaves a new rune behind. While Cantrip
+// transcribes, the wisps spin inward and the runes race. When the text lands they merge in a flash.
 // The light spreads past the icon's own size.
 Item {
   id: root
@@ -15,9 +16,8 @@ Item {
   property string phase: "idle"
   property int landings: 0 // Increases each time dictated text reaches its destination.
 
-  readonly property bool speaking: phase === "listening" || phase === "preview"
   readonly property bool working: phase === "transcribing" || phase === "pasting"
-  readonly property bool active: speaking || working
+  readonly property bool active: working || phase === "listening" || phase === "preview"
   // Older Omarchy versions have no reduceMotion.
   readonly property bool still: Style.reduceMotion === true
 
@@ -42,28 +42,33 @@ Item {
     [[4.5, 2.2, 11.5, 13.8], [4.5, 2.2, 11.5, 13.8], [11.5, 2.2, 4.5, 13.8], [11.5, 2.2, 4.5, 13.8]],
     [[4.3, 13.5, 4.3, 2.5], [4.3, 2.5, 11.7, 13.5], [11.7, 2.5, 4.3, 13.5], [11.7, 2.5, 11.7, 13.5]]
   ]
+  readonly property real tempo: 0.74 // Seconds between runes while listening: half a wisp's orbit.
+  readonly property real beatTime: working ? 0.17 : tempo
+  readonly property real morphTime: working ? 0.12 : active ? 0.3 : 0.18
+
   property int rune: 0
   property var from: runes[0]
   property real beat: 1      // Seconds since the rune last began to change.
-  property real clock: 1     // Seconds since the phase last changed.
+  property real spell: 0     // Seconds since dictation began.
+  property real workedAt: Infinity // When transcribing began, on the spell's clock.
+  property real ended: 1     // Seconds since dictation ended.
   property real landed: 1    // Seconds since text last landed.
   property real power: 0     // How lit the icon is, 0 to 1.
-  readonly property real morphTime: working ? 0.12 : speaking ? 0.3 : 0.18
-  readonly property real beatTime: working ? 0.17 : 0.74
 
   readonly property var strokes: {
     var k = ease(beat / morphTime), to = runes[rune]
     return from.map((line, i) => line.map((v, j) => v + (to[i][j] - v) * k))
   }
   readonly property var paths: strokes.map(s => [Qt.point(s[0], s[1]), Qt.point(s[2], s[3])])
-
-  readonly property real pulse: active ? Math.max(0, 1 - Math.abs(beat - morphTime / 2) / (morphTime * 0.9)) : 0
-  readonly property real charge: working ? clamp(clock / 1.4) : 0
-  readonly property real flare: Math.pow(1 - clamp(landed / 0.8), 3)
+  readonly property real pulse: active && !still ? Math.max(0, 1 - Math.abs(beat - morphTime / 2) / (morphTime * 0.9)) : 0
+  readonly property real charge: working ? clamp((spell - workedAt) / 1.4) : 0
+  readonly property real burst: 1 - Math.pow(1 - clamp(landed / 0.8), 3)
 
   readonly property bool onDark: color.hslLightness > 0.5
   readonly property color bright: onDark ? Qt.lighter(accent, 1.5) : accent
   readonly property color violet: onDark ? "#b9a6ff" : "#6a4fd0"
+  readonly property color blue: onDark ? "#78aaff" : "#2f62c9"
+  readonly property var hues: [bright, color, violet, blue, bright]
 
   function clamp(x) { return Math.min(1, Math.max(0, x)) }
   function ease(x) { x = clamp(x); return x * x * (3 - 2 * x) }
@@ -71,7 +76,22 @@ Item {
     k = clamp(k)
     return Qt.rgba(a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k, 1)
   }
-  function scatter(n) { var x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x) }
+
+  // Where a wisp is at a time on the spell's clock. It leaves its bar, then crosses in front of the rune in
+  // the middle of every other change.
+  function wispAt(fromRight, time) {
+    var worked = Math.max(0, time - workedAt), rush = Math.min(worked, 1.4)
+    var turn = (time - 0.15) / (2 * tempo) + 1.1 * rush * rush + 3.08 * (worked - rush)
+    var angle = 2 * Math.PI * turn + (fromRight ? 1 : 3) * Math.PI / 2
+    var reach = 1 - 0.8 * Math.pow(rush / 1.4, 3), tilt = fromRight ? -0.45 : 0.45
+    var x = 10 * reach * Math.cos(angle), y = 3.6 * reach * Math.sin(angle)
+    var away = ease(time / 0.45) * (active ? 1 : 1 - ease(ended / 0.35)), home = fromRight ? 15 : 1
+    return {
+      x: home + (8 + x * Math.cos(tilt) - y * Math.sin(tilt) - home) * away,
+      y: 8 + (x * Math.sin(tilt) + y * Math.cos(tilt)) * away,
+      depth: Math.sin(angle)
+    }
+  }
 
   function change(next) {
     from = strokes
@@ -83,17 +103,21 @@ Item {
     if (still) {
       from = runes[0]
       rune = 0
+      beat = 1
       power = active ? 1 : 0
-      return
+    } else if (active) {
+      spell = 0
+      workedAt = working ? 0 : Infinity
+      change(1)
+    } else {
+      ended = 0
+      change(0)
     }
-    clock = 0
-    if (active && rune === 0) change(1)
-    else if (!active && rune !== 0) change(0)
   }
 
   onActiveChanged: restart()
-  onWorkingChanged: clock = 0
   onStillChanged: restart()
+  onWorkingChanged: if (working) workedAt = spell
   onLandingsChanged: {
     if (still) return
     landed = 0
@@ -105,23 +129,29 @@ Item {
   }
 
   FrameAnimation {
-    running: !root.still && (root.active || root.clock < 1 || root.landed < 1)
+    running: !root.still && (root.active || root.ended < 1 || root.landed < 1)
     onTriggered: {
-      var dt = Math.min(frameTime, 0.05)
-      root.clock += dt
+      var dt = Math.min(frameTime, 0.05), late = root.beat + dt - root.beatTime
+      root.spell += dt
+      root.ended += dt
       root.landed += dt
-      root.beat += dt
       root.power = root.clamp(root.power + (root.active ? dt / 0.3 : -dt / 0.4))
-      if (root.active && root.beat >= root.beatTime) root.change((root.rune + 1) % root.runes.length)
+      if (root.active && late >= 0) {
+        root.change((root.rune + 1) % root.runes.length)
+        root.beat = late // Keep time with the wisps.
+      } else root.beat += dt
     }
   }
 
   component Halo: Shape {
     id: halo
     property color tint
-    readonly property real radius: 17 * root.unit
-    x: root.width / 2 - radius
-    y: root.height / 2 - radius
+    property real reach: 17
+    property real cx: 8
+    property real cy: 8
+    readonly property real radius: reach * root.unit
+    x: cx * root.unit - radius
+    y: cy * root.unit - radius
     width: 2 * radius
     height: 2 * radius
     visible: opacity > 0
@@ -160,40 +190,115 @@ Item {
     }
   }
 
-  Halo { tint: root.accent; opacity: root.power * (0.32 + 0.25 * root.charge) * (1 - root.pulse) }
-  Halo { tint: root.violet; opacity: root.power * 0.7 * root.pulse }
-  Halo { tint: root.bright; opacity: 0.75 * root.flare }
+  component Dot: Rectangle {
+    property var at
+    property real reach
+    width: 2 * reach * root.unit
+    height: width
+    radius: width / 2
+    x: at.x * root.unit - radius
+    y: at.y * root.unit - radius
+  }
 
+  component Wisp: Item {
+    id: wisp
+    property bool fromRight: false
+    readonly property var at: root.wispAt(fromRight, root.spell)
+    readonly property color tint: fromRight ? root.bright : root.violet
+    anchors.fill: parent
+    z: at.depth >= 0 ? 1 : -1
+    visible: root.power > 0 && !root.still
+    opacity: root.power * (at.depth >= 0 ? 1 : 0.65)
+    Repeater {
+      model: wisp.visible ? 9 : 0
+      Dot {
+        required property int index
+        readonly property real age: (index + 1) / 10
+        at: root.wispAt(wisp.fromRight, Math.max(0, root.spell - age * 0.26))
+        reach: 1.05 * (1 - age)
+        color: wisp.tint
+        opacity: 0.4 * (1 - age)
+      }
+    }
+    Halo { cx: wisp.at.x; cy: wisp.at.y; reach: 3.8; tint: wisp.tint; opacity: 0.5 }
+    Dot { at: wisp.at; reach: 1.1 + 0.2 * wisp.at.depth; color: root.mix(wisp.tint, root.color, 0.8) }
+  }
+
+  Halo { z: -2; tint: root.accent; opacity: root.power * (0.32 + 0.25 * root.charge) * (1 - root.pulse) }
+  Halo { z: -2; tint: root.violet; opacity: root.power * 0.7 * root.pulse }
+  Halo { z: -2; tint: root.bright; opacity: 0.75 * (1 - root.burst) }
+  Wisp {}
+  Wisp { fromRight: true }
+
+  // The bars shrink into the wisps, and spring back out of the middle when text lands.
+  Lines {
+    readonly property real out: root.ease(root.landed / 0.4)
+    readonly property real reach: root.still ? (root.active ? 4.5 : 1.5)
+      : root.active ? 1.5 * (1 - root.ease(root.spell / 0.2))
+      : (1.5 + 2.5 * (1 - root.burst)) * out * root.ease((root.ended - (root.landed < 1 ? 0 : 0.2)) / 0.2)
+    paths: [1, 15].map(x => 8 + (x - 8) * out).map(x => [Qt.point(x, 8 - reach), Qt.point(x, 8 + reach)])
+    tint: root.color
+    visible: reach > 0
+  }
+
+  readonly property real glow: Math.max(root.power * (0.5 + 0.5 * Math.max(root.pulse, root.charge)), 1 - root.burst)
+  readonly property color glowTint: mix(accent, violet, 0.3 + 0.7 * pulse)
+  Lines { paths: root.paths; thickness: 5.4; tint: root.glowTint; opacity: 0.22 * root.glow }
+  Lines { paths: root.paths; thickness: 3.6; tint: root.glowTint; opacity: 0.4 * root.glow }
+  Lines { paths: root.paths; tint: root.color }
+
+  // Color flows from stroke to stroke, and washes out at each change.
   Repeater {
-    model: 5
-    Rectangle {
+    model: 4
+    Lines {
       required property int index
-      readonly property real life: root.clamp(root.beat / 0.6)
-      readonly property real angle: root.scatter(root.rune * 7 + index) * 2 * Math.PI
-      readonly property real reach: (5 + 6 * (1 - Math.pow(1 - life, 3))) * root.unit
-      visible: root.speaking && !root.still && life < 1
-      width: 1.6 * (1 - life) * root.unit
-      height: width
-      radius: width / 2
-      x: root.width / 2 + reach * Math.cos(angle) - radius
-      y: root.height / 2 + reach * Math.sin(angle) - radius
-      color: root.violet
-      opacity: 1 - life
+      readonly property real hue: {
+        var turn = root.spell * 0.42 + Math.max(0, root.spell - root.workedAt) * 0.48 - index * 0.16
+        return (turn - Math.floor(turn)) * 4
+      }
+      readonly property int step: Math.min(3, Math.floor(hue))
+      paths: [root.paths[index]]
+      tint: root.mix(root.mix(root.hues[step], root.hues[step + 1], hue - step), root.color, root.pulse)
+      opacity: root.power
     }
   }
 
-  readonly property real glow: Math.max(root.power * (0.5 + 0.5 * Math.max(root.pulse, root.charge)), root.flare)
-  readonly property color glowTint: mix(accent, violet, pulse)
-  Lines { paths: root.paths; thickness: 5.4; tint: root.glowTint; opacity: 0.22 * root.glow }
-  Lines { paths: root.paths; thickness: 3.6; tint: root.glowTint; opacity: 0.4 * root.glow }
-  Lines {
-    readonly property real reach: 1.5 + 2.5 * root.flare
-    paths: [1, 15].map(x => [Qt.point(x, 8 - reach), Qt.point(x, 8 + reach)])
-    tint: root.mix(root.color, root.bright, root.power)
-    opacity: 1 - 0.45 * root.power
+  Shape {
+    anchors.fill: parent
+    preferredRendererType: Shape.CurveRenderer
+    visible: root.landed < 0.8
+    opacity: 0.7 * (1 - root.burst)
+    ShapePath {
+      strokeColor: root.bright
+      strokeWidth: 1.1 * root.unit
+      fillColor: "transparent"
+      PathAngleArc {
+        centerX: 8 * root.unit; centerY: centerX
+        radiusX: (3 + 12 * root.burst) * root.unit; radiusY: radiusX
+        startAngle: 0; sweepAngle: 360
+      }
+    }
   }
-  Lines {
-    paths: root.paths
-    tint: root.mix(root.color, root.mix(root.bright, root.color, root.pulse + root.charge * 0.5), root.power)
+
+  // One glint on the rune's upper arm.
+  Shape {
+    id: glint
+    readonly property real reach: 5 * Math.sin(Math.PI * root.clamp((root.landed - 0.1) / 0.55)) * root.unit
+    x: 11.1 * root.unit
+    y: 5.2 * root.unit
+    rotation: root.landed * 46
+    transformOrigin: Item.TopLeft
+    preferredRendererType: Shape.CurveRenderer
+    visible: reach > 0.01
+    ShapePath {
+      strokeWidth: -1
+      fillColor: root.color
+      PathPolyline {
+        path: [0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => {
+          var reach = glint.reach * (i % 2 ? 0.17 : 1), angle = i * Math.PI / 4
+          return Qt.point(reach * Math.cos(angle), reach * Math.sin(angle))
+        })
+      }
+    }
   }
 }

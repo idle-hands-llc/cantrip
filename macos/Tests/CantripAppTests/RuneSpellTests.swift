@@ -27,12 +27,14 @@ final class RuneSpellTests: XCTestCase {
         try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "Reduce Motion is on")
         let (window, _, spell) = host(in: NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 24)))
         defer { window.close() }
-        for act in [SpellState.Act.speaking, .working] {
-            spell.show(SpellState(act: act))
-            XCTAssertFalse(endless(spell.stage).isEmpty, "\(act)")
+        for deliveries in [0, 1] { // Canceled, then landed.
+            for act in [SpellState.Act.speaking, .working] {
+                spell.show(SpellState(act: act))
+                XCTAssertFalse(endless(spell.stage).isEmpty, "\(act)")
+            }
+            spell.show(SpellState(act: .idle, deliveries: deliveries))
+            XCTAssertEqual(endless(spell.stage), [], "\(deliveries) deliveries")
         }
-        spell.show(SpellState(act: .idle, deliveries: 1))
-        XCTAssertEqual(endless(spell.stage), [])
     }
 
     @MainActor
