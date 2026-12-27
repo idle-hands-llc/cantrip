@@ -38,7 +38,9 @@ prompts, the live microphone or login after reboot.
 
 The runtime Metal proof works on Command Line Tools alone. The XCTest suite and
 offline `metal`/`metallib` steps in `make check-mac` need Xcode 26 or later
-(Swift 6.2+) with its Metal toolchain. CI does not run either Swift verification path.
+(Swift 6.2+) with its Metal toolchain. CI runs `make check-mac` on every pull request,
+and its `mac-icon` artifact has pictures of the menu bar icon. To take them locally, set
+`RUNE_ICON_PROOF_DIR` to a temporary directory. CI does not run the Metal proof.
 
 If a translated theme is rejected by the macOS renderer, open Console and
 filter by subsystem `dev.idlehands.cantrip`, category `themes`, or run:

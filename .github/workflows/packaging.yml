@@ -47,3 +47,26 @@ jobs:
       - run: |
           version=$(awk '/^## [0-9]/ { print $2; exit }' CHANGELOG.md)
           bash scripts/release/build.sh --dry-run "v$version" "$GITHUB_RUN_NUMBER" CHANGELOG.md "$RUNNER_TEMP/release"
+
+  # The app's tests need Xcode 26. The pictures show the menu bar icon as macOS draws it.
+  mac-tests:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: |
+          export RUNE_ICON_PROOF_DIR="$RUNNER_TEMP/icon"
+          mkdir "$RUNE_ICON_PROOF_DIR"
+          make check-mac
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-icon
+          path: ${{ runner.temp }}/icon/
