@@ -155,8 +155,8 @@ final class RuneSpellView: NSView {
             began = now
             workedAt = next.act == .working ? 0 : .infinity
         }
-        // A count that rose unseen belongs to an earlier dictation, so a new one never starts with the flash.
-        perform(landed: next.act != .speaking && last.map { next.deliveries > $0.deliveries } ?? false)
+        // Text lands as Cantrip goes idle. A count that rises later belongs to an earlier dictation.
+        perform(landed: next.act == .idle && last.map { next.deliveries > $0.deliveries } ?? false)
     }
 
     private func perform(landed: Bool = false) {
