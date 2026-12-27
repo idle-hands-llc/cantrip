@@ -3,5 +3,6 @@ Type=Application
 Name=Cantrip
 Comment=Set up Cantrip voice dictation
 Exec=cantrip
+Icon=cantrip
 Terminal=true
 Categories=Utility;Accessibility;

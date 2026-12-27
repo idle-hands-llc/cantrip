@@ -1,8 +1,9 @@
 import QtQuick
+import QtQuick.Shapes
 import qs.Commons
 import qs.Commons as Commons
 
-// Four bars use fixed heights when idle and animate while active.
+// The app icon's rune between two bars, matching the Mac menu bar. The bars wave while active.
 Item {
   id: root
 
@@ -18,37 +19,44 @@ Item {
   implicitWidth: iconSize
   implicitHeight: iconSize
 
-  readonly property real barWidth: Math.max(1.6, Math.round(iconSize * 0.14 * 2) / 2)
-  readonly property real gap: Math.max(1.2, (iconSize - barWidth * 4) / 3)
-  readonly property var restHeights: [0.38, 0.88, 0.62, 0.44]
-  readonly property var waveSpeeds: [5.4, 7.2, 6.3, 8.1]
-  readonly property var waveOffsets: [0.0, 1.4, 2.8, 4.1]
+  // Drawn on a 16 by 16 grid.
+  readonly property real unit: iconSize / 16
+  readonly property var waveSpeeds: [5.4, 7.2]
+  readonly property var waveOffsets: [0.0, 1.4]
 
   FrameAnimation {
     running: root.active
     onTriggered: root.phase += Math.min(frameTime, 0.05)
   }
 
+  // Bars stay shorter than the rune, so the icon keeps its size while they wave.
   function barHeight(index) {
-    var base = restHeights[index]
-    if (!root.active) return Math.max(2, root.iconSize * base)
+    if (!root.active) return 3
     var wave = 0.5 + 0.5 * Math.sin(root.phase * waveSpeeds[index] + waveOffsets[index])
-    var frac = 0.24 + 0.72 * wave
-    return Math.max(2, root.iconSize * frac)
+    return 3 + 8 * wave
   }
 
   opacity: stopped ? 0.38 : 1.0
 
-  Repeater {
-    model: 4
-    Rectangle {
-      required property int index
-      width: root.barWidth
-      height: root.barHeight(index)
-      x: Math.round(index * (root.barWidth + root.gap))
-      y: (root.height - height) / 2
-      radius: width / 2
-      color: root.color
+  Shape {
+    anchors.fill: parent
+    preferredRendererType: Shape.CurveRenderer
+
+    ShapePath {
+      strokeColor: root.color
+      strokeWidth: 1.9 * root.unit
+      fillColor: "transparent"
+      capStyle: ShapePath.RoundCap
+      joinStyle: ShapePath.RoundJoin
+      scale: Qt.size(root.unit, root.unit)
+
+      PathPolyline { path: [Qt.point(5.6, 14.3), Qt.point(5.6, 1.7), Qt.point(11.1, 5.2)] }
+      PathMove { x: 5.6; y: 5.7 }
+      PathLine { x: 11.1; y: 9.3 }
+      PathMove { x: 1; y: 8 - root.barHeight(0) / 2 }
+      PathLine { x: 1; y: 8 + root.barHeight(0) / 2 }
+      PathMove { x: 15; y: 8 - root.barHeight(1) / 2 }
+      PathLine { x: 15; y: 8 + root.barHeight(1) / 2 }
     }
   }
 }
