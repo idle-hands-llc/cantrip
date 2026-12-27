@@ -80,7 +80,8 @@ final class RuneSpellTests: XCTestCase {
             for (index, wait) in waits.enumerated() {
                 try await Task.sleep(for: .seconds(wait))
                 try await capture(window.frame, to: "\(directory)/\(name)-\(index).png")
-                if index == 0, let bar = button.window?.frame {
+                if index == 0 {
+                    let bar = try XCTUnwrap(button.window).frame
                     try await capture(bar.insetBy(dx: -60, dy: 0), to: "\(directory)/\(name)-menu-bar.png")
                 }
             }

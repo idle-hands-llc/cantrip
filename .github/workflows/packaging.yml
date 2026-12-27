@@ -74,7 +74,8 @@ jobs:
           CGBeginDisplayConfiguration(&change)
           CGConfigureDisplayWithDisplayMode(change, display, modes.max { $0.height < $1.height }, nil)
           print("changed", CGCompleteDisplayConfiguration(change, .forSession) == .success, CGDisplayBounds(display).size)
-          print("Reduce Motion", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+          // With Reduce Motion on, the animation test skips itself and still passes.
+          precondition(!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "Reduce Motion is still on")
           SWIFT
       - run: |
           export RUNE_ICON_PROOF_DIR="$RUNNER_TEMP/icon"
