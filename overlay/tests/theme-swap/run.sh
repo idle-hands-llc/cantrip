@@ -6,20 +6,19 @@ out=${1:-$(mktemp -d)}
 mkdir -p "$out/home" "$out/tmp"
 out=$(CDPATH='' cd -- "$out" && pwd -P)
 printf 'Linux theme proof logs: %s\n' "$out"
-docker_cmd=(docker --context rancher-desktop)
-container=$("${docker_cmd[@]}" run -d --rm fedora:44 sleep infinity)
+container=$(docker run -d --rm fedora:44 sleep infinity)
 cleanup() {
-  "${docker_cmd[@]}" cp "$container:/proof-home/overlay.log" "$out/" 2>/dev/null || :
-  "${docker_cmd[@]}" cp "$container:/proof-home/sway.log" "$out/" 2>/dev/null || :
-  "${docker_cmd[@]}" cp "$container:/picker-home/events" "$out/picker-events.log" 2>/dev/null || :
-  "${docker_cmd[@]}" cp "$container:/picker-home/screenshots/." "$out/" 2>/dev/null || :
-  "${docker_cmd[@]}" stop "$container" >/dev/null
+  docker cp "$container:/proof-home/overlay.log" "$out/" 2>/dev/null || :
+  docker cp "$container:/proof-home/sway.log" "$out/" 2>/dev/null || :
+  docker cp "$container:/picker-home/events" "$out/picker-events.log" 2>/dev/null || :
+  docker cp "$container:/picker-home/screenshots/." "$out/" 2>/dev/null || :
+  docker stop "$container" >/dev/null
 }
 trap cleanup EXIT
-arch=$("${docker_cmd[@]}" exec "$container" uname -m)
+arch=$(docker exec "$container" uname -m)
 case $arch in aarch64) arch=arm64;; x86_64) arch=amd64;; *) exit 1;; esac
 # shellcheck disable=SC2016 # DNF expands the release and architecture variables.
-"${docker_cmd[@]}" exec "$container" dnf -y --setopt=install_weak_deps=False --disable-repo=fedora-cisco-openh264 \
+docker exec "$container" dnf -y --setopt=install_weak_deps=False --disable-repo=fedora-cisco-openh264 \
   --setopt=fedora.metalink= --setopt=updates.metalink= \
   --setopt='fedora.baseurl=https://dl.fedoraproject.org/pub/fedora/linux/releases/$releasever/Everything/$basearch/os/' \
   --setopt='updates.baseurl=https://dl.fedoraproject.org/pub/fedora/linux/updates/$releasever/Everything/$basearch/' \
@@ -30,27 +29,27 @@ build() {
 }
 build cantrip
 build glow-shader
-"${docker_cmd[@]}" cp "$out/glow-shader" "$container:/glow-shader"
-"${docker_cmd[@]}" exec "$container" /glow-shader /packaged.qsb
-"${docker_cmd[@]}" exec "$container" setcap -r /usr/bin/sway
-"${docker_cmd[@]}" exec "$container" install -d -o 65534 -g 65534 -m 700 /proof-runtime /proof-home
-"${docker_cmd[@]}" exec "$container" mkdir -p /proof /cantrip-fixture-checkout/bin
-"${docker_cmd[@]}" cp "$out/cantrip" "$container:/cantrip-fixture-checkout/bin/cantrip"
-"${docker_cmd[@]}" cp overlay/tests/theme-swap/check.py "$container:/proof/check.py"
-"${docker_cmd[@]}" cp overlay/tests/theme-swap/thumbnail.py "$container:/proof/thumbnail.py"
+docker cp "$out/glow-shader" "$container:/glow-shader"
+docker exec "$container" /glow-shader /packaged.qsb
+docker exec "$container" setcap -r /usr/bin/sway
+docker exec "$container" install -d -o 65534 -g 65534 -m 700 /proof-runtime /proof-home
+docker exec "$container" mkdir -p /proof /cantrip-fixture-checkout/bin
+docker cp "$out/cantrip" "$container:/cantrip-fixture-checkout/bin/cantrip"
+docker cp overlay/tests/theme-swap/check.py "$container:/proof/check.py"
+docker cp overlay/tests/theme-swap/thumbnail.py "$container:/proof/thumbnail.py"
 tar -cf - Makefile LICENSE THIRD_PARTY_NOTICES.md overlay/{shell.qml,GlowEffect.qml,cantrip-theme-render.cpp} omarchy-plugin/{manifest.json,*.qml} local-asr/{server.py,pyproject.toml,uv.lock} scripts/{linux,render-unit}.sh systemd packaging/linux/cantrip.{desktop,png} |
-  "${docker_cmd[@]}" exec -i "$container" tar -xf - -C /cantrip-fixture-checkout
-"${docker_cmd[@]}" exec -e BUILD_CHECKOUT="$PWD" "$container" sh -ec '
+  docker exec -i "$container" tar -xf - -C /cantrip-fixture-checkout
+docker exec -e BUILD_CHECKOUT="$PWD" "$container" sh -ec '
   install -m 644 /packaged.qsb /cantrip-fixture-checkout/bin/edge-glow.frag.qsb
   timeout 60s make -C /cantrip-fixture-checkout linux-renderer
   make -C /cantrip-fixture-checkout install DESTDIR=/stage PREFIX=/usr
   test -x /stage/usr/lib/cantrip/cantrip-theme-render
   mv /cantrip-fixture-checkout /moved-checkout
   ! grep -aF -e /cantrip-fixture-checkout -e "$BUILD_CHECKOUT" /stage/usr/bin/cantrip /stage/usr/lib/systemd/user/*.service >/dev/null'
-isolated=("${docker_cmd[@]}" exec -u 65534:65534 -e THEME_PROOF_FIXTURE=1 -e HOME=/proof-home
+isolated=(docker exec -u 65534:65534 -e THEME_PROOF_FIXTURE=1 -e HOME=/proof-home
   -e XDG_CONFIG_HOME=/proof-home/.config -e XDG_STATE_HOME=/proof-home/.local/state
   -e 'XDG_CACHE_HOME=/proof-home/cache #1' -e XDG_RUNTIME_DIR=/proof-runtime -e WAYLAND_DISPLAY=wayland-1)
-"${docker_cmd[@]}" exec "$container" install -d -o 65534 -g 65534 -m 700 /fork-home
+docker exec "$container" install -d -o 65534 -g 65534 -m 700 /fork-home
 "${isolated[@]}" -e HOME=/fork-home -e XDG_CACHE_HOME=/fork-home/.cache -e XDG_CONFIG_HOME=/fork-home/.config \
   -e XDG_STATE_HOME=/fork-home/.local/state "$container" bash -e -o pipefail -c '
   cli=/stage/usr/bin/cantrip
@@ -67,8 +66,8 @@ reject_helper() {
   fi
   printf '%s\n' "$result" | tee -a "$out/fixture-guards.log"
 }
-"${docker_cmd[@]}" exec "$container" install -d -o 65534 -g 65534 -m 700 /thumbnail-home /thumbnail-home/runtime
-"${docker_cmd[@]}" exec -u 65534:65534 -e THEME_PROOF_FIXTURE=1 -e HOME=/thumbnail-home \
+docker exec "$container" install -d -o 65534 -g 65534 -m 700 /thumbnail-home /thumbnail-home/runtime
+docker exec -u 65534:65534 -e THEME_PROOF_FIXTURE=1 -e HOME=/thumbnail-home \
   -e XDG_RUNTIME_DIR=/thumbnail-home/runtime -e XDG_STATE_HOME=/thumbnail-home/state \
   -e XDG_CONFIG_HOME=/thumbnail-home/config -e XDG_CACHE_HOME=/thumbnail-home/cache \
   -e LIBGL_ALWAYS_SOFTWARE=1 -e GALLIUM_DRIVER=llvmpipe \
@@ -89,11 +88,11 @@ reject_helper "${isolated[@]}" "$container" env HOME=/tmp python3 /proof/check.p
   "$container" sh -c 'exec quickshell -p /stage/usr/share/cantrip/overlay/shell.qml >"$HOME/overlay.log" 2>&1'
 "${isolated[@]}" "$container" timeout 90s python3 /proof/check.py | tee "$out/pixels.log"
 
-"${docker_cmd[@]}" cp omarchy-plugin/tests/theme-picker "$container:/picker"
-"${docker_cmd[@]}" exec "$container" install -d -o 65534 -g 65534 -m 700 /picker-home /picker-home/state/cantrip /picker-home/screenshots
-"${docker_cmd[@]}" exec "$container" install -m 644 /thumbnail-home/still.png /picker-home/still.png
-"${docker_cmd[@]}" exec "$container" ln -s /stage/usr/share/cantrip/omarchy-plugin /picker/Cantrip
-"${docker_cmd[@]}" exec "$container" install -m 755 /picker/fixture.py /stage/usr/bin/cantrip-picker-fixture
+docker cp omarchy-plugin/tests/theme-picker "$container:/picker"
+docker exec "$container" install -d -o 65534 -g 65534 -m 700 /picker-home /picker-home/state/cantrip /picker-home/screenshots
+docker exec "$container" install -m 644 /thumbnail-home/still.png /picker-home/still.png
+docker exec "$container" ln -s /stage/usr/share/cantrip/omarchy-plugin /picker/Cantrip
+docker exec "$container" install -m 755 /picker/fixture.py /stage/usr/bin/cantrip-picker-fixture
 "${isolated[@]}" "$container" sh -ec '
   swaymsg -s /proof-runtime/sway-ipc.*.sock output HEADLESS-1 mode 1024x768
   swaymsg -s /proof-runtime/sway-ipc.*.sock "for_window [title=\"^Cantrip — Glow themes$\"] floating enable"'

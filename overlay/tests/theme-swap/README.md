@@ -1,7 +1,7 @@
 # Linux custom theme renderer and picker proof
 
 From the worktree root, run `bash overlay/tests/theme-swap/run.sh` with a Go
-compiler, Docker's `rancher-desktop` context, and access to Fedora packages.
+compiler, Docker, and access to Fedora packages.
 The staged install builds the same Qt helper it would ship. The
 script uses a disposable container, temporary homes and sockets, headless Sway,
 software OpenGL and `grim`. In the container the real CLI forks and checks
