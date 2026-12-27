@@ -23,7 +23,7 @@ shasum -a 256 -c Cantrip-<version>-arm64.zip.sha256 &&
   ditto -x -k Cantrip-<version>-arm64.zip /Applications
 ```
 
-Open **Cantrip** from Applications. The checklist shows Microphone, Accessibility, Hotkey, Model and Login Item together. Save the shortcut even if you keep the default, and use the action next to any unfinished step. To check or repair setup later, open the gear menu in Cantrip's menu bar panel and choose **Setup…**, or run `cantrip setup`. If the menu bar has no room for the icon, open Cantrip again from Applications or Spotlight to get the panel in a window. Homebrew puts `cantrip` on your PATH; without Homebrew, add `/Applications/Cantrip.app/Contents/MacOS` to your PATH to run `cantrip` in a terminal.
+Open **Cantrip** from Applications. The checklist shows Microphone, Accessibility, Hotkey, Model and Login Item together. For the hotkey, press the shortcut you want or keep the suggested one, and use the action next to any unfinished step. To check or repair setup later, open the gear menu in Cantrip's menu bar panel and choose **Setup…**, or run `cantrip setup`. If the menu bar has no room for the icon, open Cantrip again from Applications or Spotlight to get the panel in a window. Homebrew puts `cantrip` on your PATH; without Homebrew, add `/Applications/Cantrip.app/Contents/MacOS` to your PATH to run `cantrip` in a terminal.
 
 ### Linux
 

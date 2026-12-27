@@ -212,7 +212,7 @@ final class DaemonManager: ObservableObject {
         self.accessibilityPrompted = true
     }, loginItem: MainAppLoginItem(), tapStatus: { [weak self] in
         self?.setupHotkeyTap() ?? .waiting
-    }, startManager: { [weak self] in self?.startAll() })
+    }, startManager: { [weak self] in self?.startAll() }, pauseHotkey: { [weak self] in self?.hostBridge.pauseHotkey($0) })
 
     private static func openPrivacySettings(_ pane: String) {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)") {

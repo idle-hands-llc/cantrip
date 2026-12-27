@@ -18,6 +18,7 @@ final class SetupLaunchTests: XCTestCase {
         var microphoneReads = 0
         var accessibilityRequests = 0
         var starts = 0
+        var hotkeyPaused = false
         var hotkey = "CTRL + SPACE"
         var tap: SetupLaunch.TapStatus = .waiting
         var commands: [[String]] = []
@@ -41,7 +42,7 @@ final class SetupLaunchTests: XCTestCase {
             }, loginItem: service, tapStatus: { self.tap }, startManager: {
                 self.starts += 1
                 self.onStart?()
-            })
+            }, pauseHotkey: { self.hotkeyPaused = $0 })
         }
 
         func markCurrent() {
@@ -256,6 +257,69 @@ final class SetupLaunchTests: XCTestCase {
         XCTAssertEqual(setup.hotkeyState, .active(fixture.hotkey))
         XCTAssertNil(setup.rowProblems[.hotkey])
         XCTAssertFalse(fixture.commands.contains { $0.first == "config" })
+    }
+
+    @MainActor
+    private func key(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags = [], type: NSEvent.EventType = .keyDown) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
+                                       context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+    }
+
+    @MainActor
+    func testPressingAShortcutSavesItAndUnusableKeysKeepRecording() async throws {
+        _ = NSApplication.shared
+        let fixture = Fixture()
+        fixture.markCurrent()
+        fixture.tap = .enabled(fixture.hotkey, overridden: false)
+        let setup = fixture.makeLaunch()
+        let controller = SetupWindow(setup: setup)
+        defer { setup.dismiss(); withExtendedLifetime(controller) {} }
+        await setup.launch()
+        await setup.openSetup()
+        let window = try XCTUnwrap(NSApp.windows.first { $0.title == "Cantrip Setup" && $0.isVisible })
+
+        setup.startRecordingHotkey()
+        XCTAssertTrue(fixture.hotkeyPaused, "the running hotkey must not start a dictation while recording")
+        setup.recordKey(try key(0))
+        setup.recordKey(try key(0, .shift))
+        XCTAssertTrue(setup.isRecordingHotkey, "a plain letter would take over typing")
+        XCTAssertNotNil(setup.recordingProblem)
+        window.appearance = NSAppearance(named: .darkAqua)
+        try await capture("recording-rejected-dark", window: window)
+        setup.recordKey(try key(126, .command))
+        XCTAssertTrue(setup.isRecordingHotkey, "arrow keys have no config name")
+        XCTAssertFalse(fixture.commands.contains { $0.first == "config" })
+
+        setup.recordKey(try key(53))
+        XCTAssertFalse(setup.isRecordingHotkey, "Escape cancels")
+        XCTAssertFalse(fixture.hotkeyPaused)
+        XCTAssertEqual(setup.hotkey, "CTRL + SPACE")
+
+        setup.startRecordingHotkey()
+        setup.recordKey(try key(55, [.command, .shift], type: .flagsChanged))
+        XCTAssertEqual(setup.heldModifiers, "⇧⌘")
+        window.appearance = NSAppearance(named: .aqua)
+        try await capture("recording-held", window: window)
+        // Through the app's event queue, as a real key press arrives.
+        NSApp.postEvent(try key(49, [.command, .shift]), atStart: false)
+        while let event = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.2), inMode: .default, dequeue: true) {
+            NSApp.sendEvent(event)
+        }
+        XCTAssertFalse(fixture.hotkeyPaused)
+        for _ in 0..<200 where fixture.hotkey == "CTRL + SPACE" { await Task.yield() }
+        XCTAssertTrue(HostBridge.sameHotkey(fixture.hotkey, "CMD + SHIFT + SPACE"), fixture.hotkey)
+
+        for _ in 0..<200 where setup.isWorking { await Task.yield() }
+        setup.startRecordingHotkey()
+        XCTAssertTrue(setup.isRecordingHotkey)
+        await setup.perform(.model)
+        XCTAssertFalse(setup.isRecordingHotkey, "a shortcut pressed during another action could not be saved")
+        XCTAssertFalse(fixture.hotkeyPaused)
+
+        setup.startRecordingHotkey()
+        XCTAssertTrue(fixture.hotkeyPaused)
+        setup.dismiss()
+        XCTAssertFalse(fixture.hotkeyPaused, "closing Setup turns the hotkey back on")
     }
 
     @MainActor

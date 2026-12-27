@@ -68,7 +68,6 @@ final class SetupWindow: NSObject, NSWindowDelegate {
 private struct SetupView: View {
     @ObservedObject var setup: SetupLaunch
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var changingHotkey = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -108,7 +107,7 @@ private struct SetupView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .tint(SetupStyle.violet)
-        .onChange(of: setup.isVisible) { changingHotkey = false }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in setup.stopRecordingHotkey() }
     }
 
     private var readyCount: Int { SetupLaunch.Step.allCases.count { state(for: $0).1 } }
@@ -203,13 +202,14 @@ private struct SetupView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
                     details.frame(maxWidth: .infinity, alignment: .leading)
-                    if step == .hotkey, canRepair, changingHotkey || activeHotkey != nil {
-                        Button(changingHotkey ? "Cancel" : "Change") {
-                            if changingHotkey { setup.cancelHotkeyChange() }
-                            changingHotkey.toggle()
+                    if step == .hotkey, canRepair {
+                        if setup.isRecordingHotkey || setup.rowProblems[.hotkey] != nil {
+                            Button("Cancel") { setup.cancelHotkeyChange() }
+                                .accessibilityLabel("Cancel hotkey change").disabled(!setup.canAct)
+                        } else if activeHotkey != nil {
+                            Button("Change") { setup.startRecordingHotkey() }
+                                .accessibilityLabel("Change hotkey").disabled(!setup.canAct)
                         }
-                        .accessibilityLabel(changingHotkey ? "Cancel hotkey change" : "Change hotkey")
-                        .disabled(!setup.canAct)
                     }
                     if ready {
                         Image(systemName: "checkmark.circle.fill")
@@ -219,7 +219,7 @@ private struct SetupView: View {
                     }
                 }
                 .frame(minHeight: 30)
-                if step == .hotkey, canRepair, changingHotkey || !ready { hotkeyEditor }
+                if step == .hotkey, canRepair, setup.isRecordingHotkey || !ready { hotkeyEditor }
             }
         }
     }
@@ -269,28 +269,47 @@ private struct SetupView: View {
     }
 
     private var hotkeyEditor: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack { hotkeyField; saveHotkey }
-            VStack(alignment: .leading, spacing: 6) { hotkeyField; saveHotkey }
+        VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack { hotkeyRecorder; useHotkey }
+                VStack(alignment: .leading, spacing: 6) { hotkeyRecorder; useHotkey }
+            }
+            if setup.isRecordingHotkey {
+                Text(setup.recordingProblem ?? "Press Esc to cancel.").font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .disabled(!setup.canAct)
     }
 
-    private var hotkeyField: some View {
-        TextField("Dictation hotkey", text: $setup.hotkey, prompt: Text("CTRL + SPACE"))
-            .textFieldStyle(.roundedBorder)
-            .onSubmit { saveHotkeyChange() }
+    private var hotkeyRecorder: some View {
+        let symbols = setup.isRecordingHotkey ? setup.heldModifiers : HostBridge.hotkeySymbols(setup.hotkey)
+        let caps = symbols.isEmpty ? nil : HotkeyCaps(symbols: symbols)
+        let hint = Text(setup.isRecordingHotkey ? (symbols.isEmpty ? "Press your shortcut…" : "…") : "Click to change")
+            .foregroundStyle(.secondary)
+        return Button { setup.startRecordingHotkey() } label: {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { caps; hint.fixedSize() }
+                caps // A long shortcut leaves no room for the hint in a narrow window.
+            }
+            .padding(.horizontal, 10)
+            .frame(minWidth: 190, minHeight: 40, alignment: .leading)
+            .background(.background, in: RoundedRectangle(cornerRadius: 9))
+            .overlay {
+                RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(setup.isRecordingHotkey ? AnyShapeStyle(SetupStyle.violet) : AnyShapeStyle(.tertiary),
+                                  lineWidth: setup.isRecordingHotkey ? 2 : 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(setup.isRecordingHotkey ? "Recording. Press your shortcut, or Escape to cancel."
+            : "Dictation hotkey, \(HostBridge.hotkeySymbols(setup.hotkey)). Press to change.")
     }
 
-    private var saveHotkey: some View {
-        Button("Save Hotkey") { saveHotkeyChange() }
-    }
-
-    private func saveHotkeyChange() {
-        Task {
-            await setup.perform(.hotkey)
-            // Keep the typed hotkey when setup stopped before saving it.
-            if setup.canAct, setup.rowProblems[.hotkey] == nil { changingHotkey = false }
+    @ViewBuilder private var useHotkey: some View {
+        if !setup.isRecordingHotkey {
+            actionButton("Use \(HostBridge.hotkeySymbols(setup.hotkey))", .hotkey).fixedSize()
         }
     }
 
@@ -332,7 +351,7 @@ private struct SetupView: View {
         case .hotkey:
             switch setup.hotkeyState {
             case .checking: return ("Checking the hotkey…", false)
-            case .needsConfirmation: return ("Choose a shortcut to start and stop dictation, then save it.", false)
+            case .needsConfirmation: return ("Choose the shortcut that starts and stops dictation.", false)
             case .waiting: return ("Saved, waiting for Cantrip to start", false)
             case .inactive(let reason): return (reason, false)
             case .active(let binding): return ("Listening for \(HostBridge.hotkeySymbols(binding))", true)
@@ -408,7 +427,7 @@ private struct SetupHero: View {
                 .shadow(color: SetupStyle.glow[1].opacity(progress), radius: 12)
                 .accessibilityHidden(true)
             Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            if let hotkey { HotkeyCaps(symbols: HostBridge.hotkeySymbols(hotkey)) }
+            if let hotkey { HotkeyCaps(symbols: HostBridge.hotkeySymbols(hotkey), ink: .white) }
             Text(detail).foregroundStyle(.white.opacity(0.72))
         }
         .multilineTextAlignment(.center)
@@ -440,18 +459,19 @@ private struct SetupHero: View {
 
 private struct HotkeyCaps: View {
     let symbols: String
+    var ink = Color.primary
 
     var body: some View {
         let modifiers = symbols.prefix { "⌃⌥⇧⌘".contains($0) }
-        let caps = modifiers.map(String.init) + [String(symbols.dropFirst(modifiers.count))]
+        let caps = modifiers.map(String.init) + [String(symbols.dropFirst(modifiers.count))].filter { !$0.isEmpty }
         HStack(spacing: 5) {
             ForEach(caps, id: \.self) { cap in
                 Text(cap)
                     .font(.system(.body, design: .rounded).weight(.semibold))
                     .padding(.horizontal, 9)
                     .frame(minWidth: 30, minHeight: 28)
-                    .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.22)))
+                    .background(ink.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(ink.opacity(0.22)))
             }
         }
         .accessibilityElement(children: .ignore)

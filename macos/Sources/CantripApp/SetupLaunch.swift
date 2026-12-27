@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 
@@ -36,6 +37,9 @@ final class SetupLaunch: ObservableObject {
     @Published private(set) var model: ModelLoadState?
     @Published private(set) var hotkeyState: HotkeyState = .checking
     @Published var hotkey = ""
+    @Published private(set) var isRecordingHotkey = false
+    @Published private(set) var heldModifiers = "" // Shown while recording, before the key itself is pressed.
+    @Published private(set) var recordingProblem: String?
 
     private let run: ([String]) async throws -> Data
     private let engine: ParakeetEngine
@@ -46,6 +50,7 @@ final class SetupLaunch: ObservableObject {
     private let loginItem: any LoginItemService
     private let tapStatus: () -> TapStatus
     private let startManager: () -> Void
+    private let pauseHotkey: (Bool) -> Void
 
     private var launched = false
     private var managerStarted = false
@@ -56,6 +61,7 @@ final class SetupLaunch: ObservableObject {
     private var pendingHotkey: String? // Retained until the enabled tap acknowledges the save.
     private var suggestedHotkey = ""
     private var hotkeySaveFailed = false
+    private var keyMonitor: Any?
     private var work: Task<Void, Never>?
     private var polling: Task<Void, Never>?
     private var presentation: UInt64 = 0
@@ -65,7 +71,7 @@ final class SetupLaunch: ObservableObject {
          microphoneStatus: @escaping () -> MicrophoneAccess, requestMicrophone: @escaping () async -> Void,
          accessibilityStatus: @escaping () -> Bool, requestAccessibility: @escaping () -> Void,
          loginItem: any LoginItemService, tapStatus: @escaping () -> TapStatus,
-         startManager: @escaping () -> Void) {
+         startManager: @escaping () -> Void, pauseHotkey: @escaping (Bool) -> Void) {
         self.run = run
         self.engine = engine
         self.microphoneStatus = microphoneStatus
@@ -75,6 +81,7 @@ final class SetupLaunch: ObservableObject {
         self.loginItem = loginItem
         self.tapStatus = tapStatus
         self.startManager = startManager
+        self.pauseHotkey = pauseHotkey
     }
 
     deinit { polling?.cancel() }
@@ -116,6 +123,7 @@ final class SetupLaunch: ObservableObject {
 
     func dismiss() {
         guard isVisible else { return }
+        stopRecordingHotkey()
         presentation &+= 1
         polling?.cancel()
         polling = nil
@@ -324,8 +332,48 @@ final class SetupLaunch: ObservableObject {
         }
     }
 
+    func startRecordingHotkey() {
+        guard canAct, !isRecordingHotkey else { return }
+        isRecordingHotkey = true
+        pauseHotkey(true)
+        // A monitor sees keys before menus and buttons do, so ⌘W or Return can be recorded too.
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+            MainActor.assumeIsolated { self?.recordKey(event) }
+            return nil
+        }
+    }
+
+    func stopRecordingHotkey() {
+        guard isRecordingHotkey else { return }
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        isRecordingHotkey = false
+        heldModifiers = ""
+        recordingProblem = nil
+        pauseHotkey(false)
+    }
+
+    func recordKey(_ event: NSEvent) {
+        guard isRecordingHotkey else { return }
+        let modifiers = CGEventFlags(rawValue: UInt64(event.modifierFlags.intersection([.control, .option, .shift, .command]).rawValue))
+        guard event.type == .keyDown else {
+            heldModifiers = HostBridge.modifierSymbols(modifiers)
+            return
+        }
+        guard !event.isARepeat else { return }
+        if event.keyCode == 53, modifiers.isEmpty { return cancelHotkeyChange() }
+        do {
+            hotkey = try HostBridge.hotkeySpec(keyCode: event.keyCode, modifiers: modifiers)
+            stopRecordingHotkey()
+            Task { await perform(.hotkey) }
+        } catch {
+            recordingProblem = error.localizedDescription
+        }
+    }
+
     /// Drops an unsaved hotkey, and any failure to save it, in favor of the one in use.
     func cancelHotkeyChange() {
+        stopRecordingHotkey()
         guard canAct else { return }
         hotkey = suggestedHotkey
         hotkeySaveFailed = false
@@ -391,6 +439,7 @@ final class SetupLaunch: ObservableObject {
 
     private func serialize(step: Step? = nil, _ action: @escaping (UInt64) async -> Void) async {
         guard work == nil else { return }
+        stopRecordingHotkey() // Its save would be refused until this action ends.
         let window = presentation
         probe &+= 1
         isWorking = true
