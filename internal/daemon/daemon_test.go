@@ -372,6 +372,22 @@ func TestStopSkipsShortPressDespiteTail(t *testing.T) {
 	}
 }
 
+func TestStopSkipsAPressWithOnlyAClickAtTheEnd(t *testing.T) {
+	// 480 ms of silence, then a 60 ms click. Trimming leaves less than the recognizer accepts.
+	d, _, wavCh := startStopTailCapture(t, 16000, append(make([]byte, 15360), synthTone(1920, 440)...))
+	if res := d.Stop(); !res.OK || res.Skipped != "too_short" {
+		t.Fatalf("Stop did not skip a click: %+v", res)
+	}
+	select {
+	case <-wavCh:
+		t.Fatal("a click reached recognition")
+	default:
+	}
+	if entries := readRecordingEntries(t, d); len(entries) != 0 {
+		t.Fatalf("a click saved a recording: %v", entries)
+	}
+}
+
 func TestPostProcessFailsOpenToRawASR(t *testing.T) {
 	const privateError = "https://example.invalid?key=private-cleanup-sentinel"
 	const privateEndpoint = "https://example.invalid?key=private-failover-sentinel"

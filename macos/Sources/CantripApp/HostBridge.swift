@@ -99,6 +99,7 @@ final class HostBridge {
     private let hotkeyLock = NSLock()
     private var hotkeyBinding: (keyCode: CGKeyCode, modifiers: CGEventFlags)?
     private var hotkeySyncRevision: UInt64 = 0
+    private var hotkeyPaused = false
     @MainActor private var reconcilingHotkey = false
 
     /// Escape cancels only while a dictation is under way; otherwise it reaches the focused app.
@@ -230,6 +231,9 @@ final class HostBridge {
         return daemonBusy || captureStreams > 0
     }
 
+    /// While Setup records a new hotkey, the current one and Escape must reach Setup, not the dictation.
+    func pauseHotkey(_ paused: Bool) { hotkeyLock.withLock { hotkeyPaused = paused } }
+
     func configureStartupHotkey(_ spec: String) { _ = try? updateHotkey(spec, initial: true) }
 
     private func updateHotkey(_ spec: String, initial: Bool = false, atRevision revision: UInt64? = nil) throws {
@@ -335,6 +339,7 @@ final class HostBridge {
                 if event.getIntegerValueField(.eventSourceUserData) == HostPaste.injectedEventTag {
                     return Unmanaged.passUnretained(event)
                 }
+                if bridge.hotkeyLock.withLock({ bridge.hotkeyPaused }) { return Unmanaged.passUnretained(event) }
                 let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
                 if type == .keyDown && HostBridge.isPlainEscape(keyCode, event.flags) && bridge.dictationActive() {
                     if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
@@ -383,6 +388,8 @@ final class HostBridge {
         case unknownToken(String)
         case missingKey
         case reservedEscape
+        case unsupportedKey
+        case needsModifier
 
         var errorDescription: String? {
             switch self {
@@ -390,6 +397,8 @@ final class HostBridge {
             case .unknownToken(let t): return "unknown hotkey token: \(t)"
             case .missingKey: return "hotkey specification has no primary key"
             case .reservedEscape: return "Escape alone cancels dictation. Add a modifier or choose another key."
+            case .unsupportedKey: return "Cantrip can’t use that key. Try a letter, a number, Space or a function key."
+            case .needsModifier: return "Add ⌃, ⌥ or ⌘, so the shortcut doesn’t get in the way of typing."
             }
         }
     }
@@ -416,6 +425,23 @@ final class HostBridge {
         let special: [CGKeyCode: String] = [49: "Space", 36: "↩", 48: "⇥", escapeKeyCode: "⎋"]
         let key = special[code] ?? keyCodeTable.first { $0.value == code }?.key ?? spec
         return modifierSymbols.filter { modifiers.contains($0.flag) }.map(\.symbol).joined() + key
+    }
+
+    /// The config spelling of a pressed key combination.
+    static func hotkeySpec(keyCode: CGKeyCode, modifiers: CGEventFlags) throws -> String {
+        let named: [CGKeyCode: String] = [49: "SPACE", 36: "RETURN", 48: "TAB", escapeKeyCode: "ESC"]
+        guard let key = named[keyCode] ?? keyCodeTable.first(where: { $0.value == keyCode })?.key else {
+            throw HotkeyParseError.unsupportedKey
+        }
+        let isFunctionKey = key.count > 1 && named[keyCode] == nil
+        guard isFunctionKey || !modifiers.isDisjoint(with: [.maskControl, .maskAlternate, .maskCommand]) else {
+            throw HotkeyParseError.needsModifier
+        }
+        return (modifierSymbols.filter { modifiers.contains($0.flag) }.map(\.name) + [key]).joined(separator: " + ")
+    }
+
+    static func modifierSymbols(_ modifiers: CGEventFlags) -> String {
+        modifierSymbols.filter { modifiers.contains($0.flag) }.map(\.symbol).joined()
     }
 
     static func sameHotkey(_ lhs: String, _ rhs: String) -> Bool {

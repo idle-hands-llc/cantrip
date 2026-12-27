@@ -1059,7 +1059,7 @@ func TestReloadKeepsCaptureResponsiveAndPreservesNewRecordingConfig(t *testing.T
 		t.Fatalf("reload did not recover from one superseding session load: %+v", res)
 	}
 	writer = receive(t, writers)
-	go func() { _, err := writer.Write(append(synthSpeech(1024), 0, 0)); written <- err }()
+	go func() { _, err := writer.Write(append(synthSpeech(8000), 0, 0)); written <- err }()
 	if err := receive(t, written); err != nil {
 		t.Fatal(err)
 	}

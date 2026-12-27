@@ -670,6 +670,10 @@ type stopDestination struct {
 // stopTail gives audio in the capture pipeline time to reach the daemon.
 const stopTail = 200 * time.Millisecond
 
+// minSpeechSeconds is the shortest audio the Mac speech model accepts. After trimming,
+// anything shorter is a key click or a tap, not a word.
+const minSpeechSeconds = 0.3
+
 func (d *Daemon) Stop() Response {
 	d.mu.Lock()
 	if d.phase != "listening" {
@@ -763,10 +767,16 @@ func (d *Daemon) Stop() Response {
 		return Response{OK: true, Phase: "idle", Skipped: "silence"}
 	}
 
+	trimmedDur := float64(len(trimmed)) / float64(rate*2)
+	if trimmedDur < minSpeechSeconds {
+		txCancel()
+		d.setIdleForSeq(txSeq)
+		return Response{OK: true, Phase: "idle", Skipped: "too_short"}
+	}
+
 	go func() {
 		d.finishTranscription(txCtx, txCancel, txSeq, audio.EncodeWAV(trimmed, rate), cfg, cleanup, "", delivery)
 	}()
-	trimmedDur := float64(len(trimmed)) / float64(rate*2)
 	return Response{OK: true, Phase: "transcribing", DurationSec: float64(int(trimmedDur*100)) / 100}
 }
 
