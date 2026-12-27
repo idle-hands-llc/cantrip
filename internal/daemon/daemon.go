@@ -61,6 +61,7 @@ type StateSnapshot struct {
 	LastLatencyMs       int64  `json:"last_latency_ms"`
 	LastASRLatencyMs    int64  `json:"last_asr_latency_ms"`
 	LastLLMLatencyMs    int64  `json:"last_llm_latency_ms"`
+	Deliveries          uint64 `json:"deliveries"` // Texts pasted or copied since the daemon started.
 	UpdatedAt           int64  `json:"updated_at"`
 }
 
@@ -154,6 +155,7 @@ type Daemon struct {
 	target           platform.Target
 	style            string
 	canceled         bool
+	deliveries       uint64
 	lastText         string
 	lastError        string
 	lastASRKind      string
@@ -291,6 +293,7 @@ func (d *Daemon) snapshotUnlocked() StateSnapshot {
 		PostProcessEnabled:  d.cfg.PostProcess.Enabled,
 		PostProcessModel:    d.cfg.PostProcess.ResolvedModel(),
 		PostProcessDegraded: d.cleanupDegradedLocked(d.cfg.PostProcess),
+		Deliveries:          d.deliveries,
 		LastText:            d.lastText,
 		LastError:           strings.TrimSpace(d.lastError + " " + d.hotkeyErr),
 		LastLatencyMs:       d.lastLatencyMs,
@@ -988,6 +991,8 @@ func (d *Daemon) finishTranscription(ctx context.Context, cancel context.CancelF
 			d.mu.Lock()
 			d.lastError = msg
 			d.mu.Unlock()
+		} else {
+			d.countDelivery()
 		}
 		if msg != "" {
 			d.notifyTranscriptionError(msg, cfg.Sounds)
@@ -1013,7 +1018,15 @@ func (d *Daemon) finishTranscription(ctx context.Context, cancel context.CancelF
 		d.notifyTranscriptionError(deliveryErr, cfg.Sounds)
 		return
 	}
+	d.countDelivery()
 	d.emitNotify("cantrip", "Recovered dictation copied to the clipboard; audio kept as a .wav.saved file")
+}
+
+// The change to idle that follows publishes the count.
+func (d *Daemon) countDelivery() {
+	d.mu.Lock()
+	d.deliveries++
+	d.mu.Unlock()
 }
 
 // retainRecording is called with d.mu held when an original dictation commits.

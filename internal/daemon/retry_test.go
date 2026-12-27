@@ -496,6 +496,32 @@ func TestStopDeliversRecognizedTextWhenRecordingCannotBeSaved(t *testing.T) {
 	}
 }
 
+func TestDeliveriesCountOnlyTextThatLanded(t *testing.T) {
+	for _, test := range []struct {
+		name             string
+		asrErr, pasteErr error
+		want             uint64
+	}{
+		{name: "pasted", want: 1},
+		{name: "not recognized", asrErr: errors.New("server unavailable")},
+		{name: "paste failed", pasteErr: errors.New("window changed")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			d, done := newRetryTestDaemon(t)
+			d.notifyFn = func(string, string) {}
+			d.transcribeRouteFn = func(context.Context, []byte, config.Config) (asr.Result, error) {
+				return asr.Result{Text: "words", Kind: "local"}, test.asrErr
+			}
+			d.pasteFn = func(string, string, platform.Destination) (<-chan error, error) { return nil, test.pasteErr }
+			stopRetryTestDictation(t, d, synthSpeech(8000))
+			waitForRetryTestWorker(t, done)
+			if state := d.HandleCommand("status").State; state.Phase != "idle" || state.Deliveries != test.want {
+				t.Fatalf("phase %q with %d deliveries, want idle with %d", state.Phase, state.Deliveries, test.want)
+			}
+		})
+	}
+}
+
 func TestRetryCopiesNewestProcessedTextAndResolvesItInPlace(t *testing.T) {
 	d, done := newRetryTestDaemon(t)
 	older := audio.EncodeWAV(synthSpeech(8000), 16000)
@@ -544,7 +570,7 @@ func TestRetryCopiesNewestProcessedTextAndResolvesItInPlace(t *testing.T) {
 		t.Fatalf("copied %q, notification %q", copied, notice)
 	}
 	status := d.HandleCommand("status")
-	if status.Phase != "idle" || status.State.LastText != copied || status.State.LastASRKind != "local" || status.State.PostProcessModel != "current-model" {
+	if status.Phase != "idle" || status.State.Deliveries != 1 || status.State.LastText != copied || status.State.LastASRKind != "local" || status.State.PostProcessModel != "current-model" {
 		t.Fatalf("unexpected final status: %+v", status.State)
 	}
 	if entries := readRecordingEntries(t, d); len(entries) != 3 || entries[0].Name() != olderName || entries[1].Name() != newerName+".saved" || entries[2].Name() != linkName {
@@ -914,7 +940,7 @@ func TestRetryKeepsRecordingWhenNotDelivered(t *testing.T) {
 			}
 			waitForRetryTestWorker(t, done)
 			status := d.HandleCommand("status")
-			if status.Phase != "idle" || status.State.LastText != test.text || notice == "" || status.State.LastError == "" {
+			if status.Phase != "idle" || status.State.LastText != test.text || status.State.Deliveries != 0 || notice == "" || status.State.LastError == "" {
 				t.Fatalf("retry did not return to idle with expected text and an error: notice %q, status %+v", notice, status.State)
 			}
 			if test.asrErr == nil {

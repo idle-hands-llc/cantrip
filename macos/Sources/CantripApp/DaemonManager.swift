@@ -22,6 +22,7 @@ struct CantripState: Decodable {
     var sounds: Bool = true
     var postprocess_enabled: Bool = false
     var postprocess_model: String = ""
+    var deliveries: Int = 0
     var last_text: String = ""
     var last_error: String = ""
     var last_latency_ms: Int = 0
@@ -35,7 +36,7 @@ struct CantripState: Decodable {
         case asr_mode, asr_prefer, last_asr_kind, last_asr_fallback
         case glow_target, glow_style, sounds, theme_error, preview_owner, preview_mode
         case postprocess_enabled, postprocess_model
-        case last_text, last_error, last_latency_ms, last_asr_latency_ms, last_llm_latency_ms
+        case deliveries, last_text, last_error, last_latency_ms, last_asr_latency_ms, last_llm_latency_ms
     }
 
     init(from decoder: Decoder) throws {
@@ -59,6 +60,7 @@ struct CantripState: Decodable {
         sounds = try c.decodeIfPresent(Bool.self, forKey: .sounds) ?? sounds
         postprocess_enabled = try c.decodeIfPresent(Bool.self, forKey: .postprocess_enabled) ?? postprocess_enabled
         postprocess_model = try c.decodeIfPresent(String.self, forKey: .postprocess_model) ?? postprocess_model
+        deliveries = try c.decodeIfPresent(Int.self, forKey: .deliveries) ?? deliveries
         last_text = try c.decodeIfPresent(String.self, forKey: .last_text) ?? last_text
         last_error = try c.decodeIfPresent(String.self, forKey: .last_error) ?? last_error
         last_latency_ms = try c.decodeIfPresent(Int.self, forKey: .last_latency_ms) ?? last_latency_ms
@@ -112,6 +114,17 @@ final class DaemonManager: ObservableObject {
     @Published var startupSucceeded = false
     @Published var copiedFeedback = false
     @Published var daemonRunning = false
+
+    var spell: SpellState {
+        guard startupSucceeded, daemonRunning else { return SpellState(act: .stopped, deliveries: state.deliveries) }
+        let act: SpellState.Act = switch state.phase {
+        case "listening", "preview": .speaking
+        case "transcribing", "pasting": .working
+        case "stopped": .stopped
+        default: .idle
+        }
+        return SpellState(act: act, deliveries: state.deliveries)
+    }
 
     var isActive: Bool {
         startupSucceeded && ["listening", "transcribing", "pasting", "preview"].contains(state.phase)

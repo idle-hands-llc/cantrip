@@ -20,6 +20,7 @@ enum CantripMain {
 struct CantripDesktopApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var manager = DaemonManager()
+    @StateObject private var spell = MenuBarSpell()
 
     var body: some Scene {
         MenuBarExtra {
@@ -27,10 +28,12 @@ struct CantripDesktopApp: App {
         } label: {
             CantripMenuBarIcon(
                 active: manager.isActive,
-                stopped: !manager.startupSucceeded || !manager.daemonRunning || manager.state.phase == "stopped"
+                stopped: !manager.startupSucceeded || !manager.daemonRunning || manager.state.phase == "stopped",
+                blank: spell.isPlaying
             )
             .onAppear {
                 appDelegate.bind(manager: manager)
+                spell.bind(manager)
             }
         }
         .menuBarExtraStyle(.window)
@@ -129,20 +132,23 @@ struct CantripMark: Shape {
     }
 }
 
-/// `CantripMark` simplified for the menu bar. The bars grow while Cantrip is active.
+/// `CantripMark` simplified for the menu bar, blank while `MenuBarSpell` plays over it. Without the
+/// spell, the bars grow while Cantrip is active.
 ///
 /// Drawn as a static template image: a MenuBarExtra label renders shapes as nothing, and animating
 /// it saturates the main thread, which starves the hotkey event tap and the overlay.
 struct CantripMenuBarIcon: View {
     let active: Bool
     let stopped: Bool
+    let blank: Bool
 
     var body: some View {
-        Image(nsImage: Self.image(active: active, stopped: stopped))
+        Image(nsImage: Self.image(active: active, stopped: stopped, blank: blank))
     }
 
-    private static func image(active: Bool, stopped: Bool) -> NSImage {
-        let image = NSImage(size: NSSize(width: 20, height: 16), flipped: true) { rect in
+    private static func image(active: Bool, stopped: Bool, blank: Bool) -> NSImage {
+        let image = NSImage(size: RuneSpellView.size, flipped: true) { rect in
+            if blank { return true }
             let height: CGFloat = active ? 9 : 3
             let mark = CantripMark(bars: [.init(x: 3, height: height), .init(x: 17, height: height)])
             let glyph = NSBezierPath(cgPath: mark.path(in: rect).cgPath) // One path, so overlaps do not darken the faded icon.
@@ -226,8 +232,7 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 12) {
             // Header
             HStack {
-                CantripMenuBarIcon(active: manager.isActive, stopped: !manager.startupSucceeded || !manager.daemonRunning)
-                    .foregroundStyle(manager.isActive ? Color.accentColor : Color.primary)
+                RuneSpellIcon(state: manager.spell)
                     .accessibilityHidden(true)
                 Text("CANTRIP")
                     .font(.system(.body, design: .monospaced).bold())
