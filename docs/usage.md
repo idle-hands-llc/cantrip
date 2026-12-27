@@ -133,7 +133,7 @@ If the built-in hotkey is disabled (`hotkey = "none"`) or unavailable, bind `can
 Choose **Setup…** from the gear in the Mac menu, or run `cantrip setup` to open the same checklist used on first run. It rechecks the five rows while open without asking for permissions just to inspect them.
 
 - **Microphone or Accessibility:** Use the action on that row to request access or open System Settings. If you dismiss the Accessibility prompt, use the action again to open System Settings. If Cantrip is already on in that list but Setup still says access is needed, remove its entry there and use the action again. If you switch from a locally signed build to the cask, you may have to grant both permissions again.
-- **Hotkey:** Confirm the binding with **Save Hotkey**. **Saved, waiting for Cantrip to start** means the shortcut isn't verified yet. An enabled event tap is not proof of keystroke delivery; try the shortcut in a scratch editor.
+- **Hotkey:** Confirm the binding with **Save Hotkey**. Once it works, choose **Change** to edit it. **Saved, waiting for Cantrip to start** means the shortcut isn't verified yet. An enabled event tap is not proof of keystroke delivery; try the shortcut in a scratch editor.
 - **Model:** Choose **Download Model** when it hasn't started. If loading fails, check connectivity and free disk space and choose **Retry Model Load**. Once Cantrip is running, [check the daemon's route separately](#verify-the-running-daemons-route).
 - **Login Item:** If macOS requires approval, use **Open Login Items** to allow Cantrip. Setup passes this row only when the login item is enabled. After approving in System Settings, choose **Save Setup Progress** at the bottom of the checklist when it appears so Cantrip can start.
 

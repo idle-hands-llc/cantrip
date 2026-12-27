@@ -75,6 +75,42 @@ final class ThemeGalleryTests: XCTestCase {
     }
 
     @MainActor
+    func testPanelGrowsToShowAnErrorWithoutScrolling() async throws {
+        _ = NSApplication.shared
+        let root = try fixtureRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = try await fixtureManager(root: root)
+        defer { manager.setup.dismiss(); manager.stopAllSync() }
+        try writeCatalog(root: root, mode: "normal")
+        let controller = PanelWindow(manager: manager, openSetup: {}, openGallery: {})
+        defer { withExtendedLifetime(controller) {} }
+        controller.show()
+        let window = try XCTUnwrap(NSApp.windows.first { $0.title == "Cantrip" && $0.isVisible })
+        defer { window.close() }
+        try await waitUntil { manager.pickerCatalog.catalog != nil }
+        let empty = try await settledFrame(window)
+        manager.state.last_text = "The quick brown fox jumps over the lazy dog, then stops to check that all three lines of this transcript fit."
+        try await waitUntil { window.frame.height > empty.height + 30 }
+        let before = try await settledFrame(window)
+        window.appearance = NSAppearance(named: .aqua)
+        try await capture("panel-no-error-light", window: window)
+
+        manager.cliError = "Automatic delivery: destination changed. Run cantrip copy for the full text. "
+            + String(repeating: "Cantrip could not save the recording. ", count: 6)
+        try await waitUntil { window.frame.height > before.height + 60 }
+        _ = try await settledFrame(window)
+        let scroll = try XCTUnwrap(scrollView(in: XCTUnwrap(window.contentView)))
+        XCTAssertLessThanOrEqual(try XCTUnwrap(scroll.documentView).frame.height, scroll.contentView.bounds.height + 1,
+                                 "the error made the panel scroll")
+        XCTAssertEqual(window.frame.maxY, before.maxY, accuracy: 1, "the panel's top edge moved")
+        try await capture("panel-error-light", window: window)
+        window.appearance = NSAppearance(named: .darkAqua)
+        try await capture("panel-error-dark", window: window)
+        manager.cliError = ""
+        try await waitUntil { abs(window.frame.height - before.height) <= 1 }
+    }
+
+    @MainActor
     func testGalleryRendersLoadingEmptyAndLongDiagnosticsAtMinimumWidth() async throws {
         _ = NSApplication.shared
         let root = try fixtureRoot()
@@ -355,6 +391,19 @@ final class ThemeGalleryTests: XCTestCase {
         _ = try XCTUnwrap(condition() ? true : nil, "Timed out waiting for the picker", file: file, line: line)
     }
 
+    /// The window's frame once it has kept one size for 20 checks in a row.
+    @MainActor
+    private func settledFrame(_ window: NSWindow) async throws -> NSRect {
+        var last = window.frame
+        var same = 0
+        try await waitUntil {
+            same = window.frame == last ? same + 1 : 0
+            last = window.frame
+            return same >= 20
+        }
+        return last
+    }
+
     @MainActor
     private func capture(_ name: String, window: NSWindow, bottom: Bool = false) async throws {
         try await captureWindowProof(name, window: window, directory: ProcessInfo.processInfo.environment["THEME_GALLERY_PROOF_DIR"],
@@ -399,7 +448,7 @@ extension XCTestCase {
         try await Task.sleep(for: .milliseconds(250))
     }
 
-    private func scrollView(in view: NSView) -> NSScrollView? {
+    func scrollView(in view: NSView) -> NSScrollView? {
         (view as? NSScrollView) ?? view.subviews.lazy.compactMap { self.scrollView(in: $0) }.first
     }
 }
