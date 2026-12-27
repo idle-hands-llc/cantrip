@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fake CLI for the staged Panel.qml; all files belong to the disposable HOME."""
+import fcntl
 import hashlib
 import json
 import os
@@ -46,8 +47,11 @@ def publish(path, text):
 
 
 def state(**kwargs):
-    current = json.loads(state_path.read_text()) if state_path.exists() else {}
-    publish(state_path, json.dumps(current | kwargs))
+    # The panel can save a theme and stop a preview at once. Unlocked, the save could bring the preview back.
+    with (home / 'state.lock').open('w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        current = json.loads(state_path.read_text()) if state_path.exists() else {}
+        publish(state_path, json.dumps(current | kwargs))
 
 
 def configured():

@@ -10,9 +10,11 @@ ASR_FILES := local-asr/server.py local-asr/pyproject.toml local-asr/uv.lock
 PLUGIN_FILES := $(wildcard omarchy-plugin/*.qml) omarchy-plugin/manifest.json
 LICENSE_FILES := LICENSE THIRD_PARTY_NOTICES.md
 LINUX_DESKTOP := packaging/linux/cantrip.desktop
+LINUX_ICON := packaging/linux/cantrip.png
+ICON_PATH := share/icons/hicolor/256x256/apps/cantrip.png
 LINUX_RENDERER := bin/cantrip-theme-render
 OVERLAY_FILES := overlay/shell.qml overlay/GlowEffect.qml bin/edge-glow.frag.qsb
-INSTALL_FILES := bin/cantrip $(LINUX_RENDERER) $(OVERLAY_FILES) $(ASR_FILES) $(PLUGIN_FILES) $(LICENSE_FILES) $(LINUX_DESKTOP)
+INSTALL_FILES := bin/cantrip $(LINUX_RENDERER) $(OVERLAY_FILES) $(ASR_FILES) $(PLUGIN_FILES) $(LICENSE_FILES) $(LINUX_DESKTOP) $(LINUX_ICON)
 
 .PHONY: build build-darwin shader linux-renderer test check-mac setup update install install-built install-local-asr uninstall
 
@@ -86,6 +88,7 @@ install: $(INSTALL_FILES)
 	install -D -m 755 $(LINUX_RENDERER) "$$root/lib/cantrip/cantrip-theme-render"; \
 	install -D -m 644 scripts/linux.sh "$$root/lib/cantrip/linux.sh"; \
 	install -D -m 644 $(LINUX_DESKTOP) "$$root/share/applications/cantrip.desktop"; \
+	install -D -m 644 $(LINUX_ICON) "$$root/$(ICON_PATH)"; \
 	install -d "$$root/lib/cantrip/local-asr" "$$root/lib/systemd/user" "$$root/share/cantrip/overlay" \
 		"$$root/share/cantrip/omarchy-plugin" "$$root/share/licenses/cantrip"; \
 	install -m 644 $(ASR_FILES) "$$root/lib/cantrip/local-asr/"; \
@@ -106,7 +109,7 @@ install-built: $(INSTALL_FILES)
 
 uninstall:
 	@if [ -x "$(BIN)" ]; then "$(BIN)" setup --remove; else bash scripts/linux.sh disable-units "$(USER_PREFIX)/lib/systemd/user"; fi
-	rm -f "$(BIN)" $(addprefix "$(USER_PREFIX)/lib/systemd/user/",cantrip.service cantrip-overlay.service cantrip-asr.service) "$(USER_PREFIX)/share/applications/cantrip.desktop" "$(USER_PREFIX)/share/cantrip/local-asr/server.py"
+	rm -f "$(BIN)" $(addprefix "$(USER_PREFIX)/lib/systemd/user/",cantrip.service cantrip-overlay.service cantrip-asr.service) "$(USER_PREFIX)/share/applications/cantrip.desktop" "$(USER_PREFIX)/$(ICON_PATH)" "$(USER_PREFIX)/share/cantrip/local-asr/server.py"
 	@if [ -L "$(USER_PREFIX)/share/cantrip/overlay" ]; then rm "$(USER_PREFIX)/share/cantrip/overlay"; fi
 	rm -f "$(USER_PREFIX)/lib/cantrip/linux.sh" "$(USER_PREFIX)/lib/cantrip/cantrip-theme-render" $(addprefix "$(USER_PREFIX)/share/licenses/cantrip/",$(LICENSE_FILES))
 	rm -f $(addprefix "$(USER_PREFIX)/share/cantrip/overlay/",$(notdir $(OVERLAY_FILES))) $(addprefix "$(USER_PREFIX)/lib/cantrip/",$(ASR_FILES)) $(addprefix "$(USER_PREFIX)/share/cantrip/",$(PLUGIN_FILES))

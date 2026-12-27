@@ -10,6 +10,21 @@ import (
 	"testing"
 )
 
+// An icns file stores its larger sizes as whole PNG files.
+func TestLinuxIconMatchesMacAppIcon(t *testing.T) {
+	icon, err := os.ReadFile("../../packaging/linux/cantrip.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	icns, err := os.ReadFile("../../macos/Resources/Cantrip.icns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(icon) == 0 || !bytes.Contains(icns, icon) {
+		t.Fatal("packaging/linux/cantrip.png differs from the Mac app icon; copy the 256-pixel PNG out of macos/Resources/Cantrip.icns")
+	}
+}
+
 func TestMakeInstallStagesWithoutSessionOrCheckout(t *testing.T) {
 	f := setupFixture(t, "no-session")
 	home := t.TempDir()
@@ -73,7 +88,7 @@ func TestMakeInstallStagesWithoutSessionOrCheckout(t *testing.T) {
 		"share/cantrip/overlay/shell.qml", "share/cantrip/overlay/GlowEffect.qml", "share/cantrip/overlay/edge-glow.frag.qsb", "share/cantrip/omarchy-plugin/Panel.qml",
 		"share/cantrip/omarchy-plugin/ThemeGallery.qml", "share/cantrip/omarchy-plugin/ThemeChoice.qml",
 		"lib/systemd/user/cantrip.service", "lib/systemd/user/cantrip-overlay.service", "lib/systemd/user/cantrip-asr.service",
-		"share/applications/cantrip.desktop", "share/licenses/cantrip/LICENSE", "share/licenses/cantrip/THIRD_PARTY_NOTICES.md",
+		"share/applications/cantrip.desktop", "share/icons/hicolor/256x256/apps/cantrip.png", "share/licenses/cantrip/LICENSE", "share/licenses/cantrip/THIRD_PARTY_NOTICES.md",
 	} {
 		data, err := os.ReadFile(filepath.Join(prefix, path))
 		if err != nil || len(data) == 0 {
@@ -82,6 +97,10 @@ func TestMakeInstallStagesWithoutSessionOrCheckout(t *testing.T) {
 		if bytes.Contains(data, []byte(f.work)) || bytes.Contains(data, []byte(stage)) {
 			t.Errorf("staged file %s contains the build/staging directory", path)
 		}
+	}
+	// Launchers find the icon by the name in the desktop entry.
+	if entry, err := os.ReadFile(filepath.Join(prefix, "share/applications/cantrip.desktop")); err != nil || !bytes.Contains(entry, []byte("\nIcon=cantrip\n")) {
+		t.Errorf("desktop entry does not name the installed icon: %v\n%s", err, entry)
 	}
 	if info, err := os.Stat(filepath.Join(prefix, "lib/cantrip/cantrip-theme-render")); err != nil || info.Mode().Perm() != 0o755 {
 		t.Fatalf("renderer is not staged as an executable: %v, %v", info, err)

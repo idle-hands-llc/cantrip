@@ -27,6 +27,8 @@ Panel {
   }
 
   property string phase: "stopped"
+  property int deliveries: -1 // The daemon's count, or -1 before the first read.
+  property int landings: 0
   property string hotkey: "CTRL + SPACE"
   property string model: "istupakov/parakeet-tdt-0.6b-v3-onnx"
   property string asrMode: "auto"
@@ -143,7 +145,6 @@ Panel {
   readonly property string runningThemeDiagnostic: themeError ? "Running session: " + themeError : ""
   readonly property bool isActive: phase === "listening" || phase === "transcribing" || phase === "pasting" || phase === "preview"
   readonly property bool isStopped: phase === "stopped"
-  readonly property color barIconColor: isActive ? accent : foreground
 
   readonly property string shortModel: {
     var parts = String(model || "").split("/")
@@ -181,6 +182,10 @@ Panel {
     try {
       var data = JSON.parse(text)
       if (typeof data.phase === "string") root.phase = data.phase
+      if (typeof data.deliveries === "number") {
+        if (root.deliveries >= 0 && data.deliveries > root.deliveries) root.landings++
+        root.deliveries = data.deliveries
+      }
       if (typeof data.hotkey === "string") root.hotkey = data.hotkey
       if (typeof data.model === "string") root.model = data.model
       if (typeof data.asr_mode === "string") root.asrMode = data.asr_mode
@@ -994,16 +999,13 @@ Panel {
     bar: root.bar
     active: root.isActive
     tooltipText: ""
+    // The bar shrinks an icon until everything it draws fits, so this only reserves the space and
+    // CantripIcon sits on top, where its light can spread.
     iconComponent: Component {
-      Item {
-        CantripIcon {
-          x: (parent.width - width) / 2
-          y: (parent.height - height) / 2
-          iconSize: button.iconSize
-          color: root.barIconColor
-          active: root.isActive
-          stopped: root.isStopped
-        }
+      Rectangle {
+        width: button.iconSize
+        height: button.iconSize
+        color: "transparent"
       }
     }
     onPressed: function(b) {
@@ -1013,6 +1015,16 @@ Panel {
         root.toggle()
       }
     }
+  }
+
+  CantripIcon {
+    anchors.centerIn: button
+    iconSize: button.iconSize
+    scale: button.pressScale ?? 1
+    color: root.foreground
+    accent: root.accent
+    phase: root.phase
+    landings: root.landings
   }
 
   KeyboardPanel {
@@ -1075,9 +1087,10 @@ Panel {
 
             CantripIcon {
               iconSize: Style.font.icon
-              color: root.isActive ? root.accent : root.foreground
-              active: root.isActive
-              stopped: root.isStopped
+              color: root.foreground
+              accent: root.accent
+              phase: root.phase
+              landings: root.landings
               anchors.verticalCenter: parent.verticalCenter
             }
 

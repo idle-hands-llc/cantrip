@@ -462,7 +462,7 @@ func setupFixture(t *testing.T, marker string) linuxSetupFixture {
 		t.Cleanup(func() { _ = ln.Close() })
 	}
 	repo := filepath.Join("..", "..")
-	for _, path := range []string{"Makefile", "scripts/linux.sh", "scripts/render-unit.sh", "packaging/linux/cantrip.desktop", "systemd/cantrip.service", "systemd/cantrip-asr.service", "systemd/cantrip-overlay.service", "overlay/shell.qml", "overlay/GlowEffect.qml", "overlay/cantrip-theme-render.cpp", "LICENSE", "THIRD_PARTY_NOTICES.md", "local-asr/pyproject.toml", "local-asr/uv.lock"} {
+	for _, path := range []string{"Makefile", "scripts/linux.sh", "scripts/render-unit.sh", "packaging/linux/cantrip.desktop", "packaging/linux/cantrip.png", "systemd/cantrip.service", "systemd/cantrip-asr.service", "systemd/cantrip-overlay.service", "overlay/shell.qml", "overlay/GlowEffect.qml", "overlay/cantrip-theme-render.cpp", "LICENSE", "THIRD_PARTY_NOTICES.md", "local-asr/pyproject.toml", "local-asr/uv.lock"} {
 		data, err := os.ReadFile(filepath.Join(repo, path))
 		if err != nil {
 			t.Fatal(err)

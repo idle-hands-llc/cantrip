@@ -29,10 +29,11 @@ This inventory distinguishes what Cantrip distributes from what the user's syste
 | `macos/Sources/CantripApp/EdgeGlow.metal` | Created in this project (first commit `c4722f3`, port of the GLSL shader; expanded in `81fe3ef`); copied verbatim to SwiftPM resource bundle | MIT, Idle Hands LLC | Originality confirmed by the author 2026-12-20 |
 | `overlay/shell.qml` | Created in this project (first commit `ce032fa`) | MIT, Idle Hands LLC | Originality confirmed by the author 2026-12-20 |
 | `omarchy-plugin/Panel.qml` | Created in this project (first commit `ce032fa`); calls Omarchy UI APIs, does not bundle them | MIT, Idle Hands LLC | Originality confirmed by the author 2026-12-20 |
-| `omarchy-plugin/CantripIcon.qml` | Created in this project (first commit `ce032fa`); drawn with four QML rectangles | MIT, Idle Hands LLC | Originality confirmed by the author 2026-12-20 |
+| `omarchy-plugin/CantripIcon.qml` | Created in this project; draws the same rune and bars as the Mac menu bar icon in [`CantripApp.swift`](../macos/Sources/CantripApp/CantripApp.swift) | MIT, Idle Hands LLC | Project source |
 | `omarchy-plugin/manifest.json` | Created in this project (first commit `ce032fa`) | MIT, Idle Hands LLC | Originality confirmed by the author 2026-12-20 |
 | `docs/images/northern-lights-demo.png` | Created in this project (first commit `d90ba82`); cropped actual Cantrip render with synthetic input on an isolated display | MIT, Idle Hands LLC | Originality confirmed by the author 2026-12-20; PNG contains only `IHDR`, `IDAT`, `IEND` chunks |
 | `macos/Resources/Cantrip.icns` | Drawn by [`make-icon.swift`](../macos/scripts/make-icon.swift) in this project from original shapes and the historical rune Ansuz; no font or third-party artwork | MIT, Idle Hands LLC | Generated from project source |
+| `packaging/linux/cantrip.png` | The 256-pixel image from `macos/Resources/Cantrip.icns`, byte for byte | MIT, Idle Hands LLC | Generated from project source |
 | Linux `edge-glow.frag.qsb` | [`cmd/glow-shader`](../cmd/glow-shader/main.go) combines the project GLSL above and compiles it with Qt `qsb`; the output is compiled project shader code, not a copy of the tool | MIT, Idle Hands LLC | Derived from the GLSL above |
 | Audio cues and synthetic demo signal | Synthesized at runtime by [`internal/audio`](../internal/audio/audio.go); no sample files distributed | MIT, Idle Hands LLC | Project sources |
 | Mac bundle metadata, entitlements and signing manifests | [`bundle.sh`](../macos/scripts/bundle.sh), [`Cantrip.entitlements`](../macos/Resources/Cantrip.entitlements), and build/signing tools; no framework payload copied from the SDK | MIT, Idle Hands LLC (project inputs); Apple SDK/signing terms for system tools | Generated during build |
@@ -103,6 +104,7 @@ Cantrip does not repackage these tools. Arch installs package dependencies with 
 | coreutils | [GNU Coreutils](https://www.gnu.org/software/coreutils/) | GPL-3.0-or-later; GFDL-1.3-or-later documentation |
 | curl | [curl license](https://curl.se/docs/copyright.html) | curl license |
 | glibc | [GNU C Library](https://www.gnu.org/software/libc/) | LGPL-2.1-or-later; GPL-2.0-or-later components |
+| hicolor-icon-theme | [Default icon theme](https://gitlab.freedesktop.org/xdg/default-icon-theme) | GPL-2.0-or-later |
 | Hyprland | [Hyprland](https://github.com/hyprwm/Hyprland) | BSD-3-Clause |
 | jq | [jq](https://github.com/jqlang/jq) | MIT |
 | libnotify (`notify-send`) | [GNOME libnotify](https://gitlab.gnome.org/GNOME/libnotify) | LGPL-2.1-or-later |

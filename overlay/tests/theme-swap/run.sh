@@ -38,7 +38,7 @@ build glow-shader
 "${docker_cmd[@]}" cp "$out/cantrip" "$container:/cantrip-fixture-checkout/bin/cantrip"
 "${docker_cmd[@]}" cp overlay/tests/theme-swap/check.py "$container:/proof/check.py"
 "${docker_cmd[@]}" cp overlay/tests/theme-swap/thumbnail.py "$container:/proof/thumbnail.py"
-tar -cf - Makefile LICENSE THIRD_PARTY_NOTICES.md overlay/{shell.qml,GlowEffect.qml,cantrip-theme-render.cpp} omarchy-plugin/{manifest.json,*.qml} local-asr/{server.py,pyproject.toml,uv.lock} scripts/{linux,render-unit}.sh systemd packaging/linux/cantrip.desktop |
+tar -cf - Makefile LICENSE THIRD_PARTY_NOTICES.md overlay/{shell.qml,GlowEffect.qml,cantrip-theme-render.cpp} omarchy-plugin/{manifest.json,*.qml} local-asr/{server.py,pyproject.toml,uv.lock} scripts/{linux,render-unit}.sh systemd packaging/linux/cantrip.{desktop,png} |
   "${docker_cmd[@]}" exec -i "$container" tar -xf - -C /cantrip-fixture-checkout
 "${docker_cmd[@]}" exec -e BUILD_CHECKOUT="$PWD" "$container" sh -ec '
   install -m 644 /packaged.qsb /cantrip-fixture-checkout/bin/edge-glow.frag.qsb

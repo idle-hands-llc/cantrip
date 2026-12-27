@@ -61,6 +61,7 @@ type StateSnapshot struct {
 	LastLatencyMs       int64  `json:"last_latency_ms"`
 	LastASRLatencyMs    int64  `json:"last_asr_latency_ms"`
 	LastLLMLatencyMs    int64  `json:"last_llm_latency_ms"`
+	Deliveries          uint64 `json:"deliveries"` // Texts pasted or copied since the daemon started.
 	UpdatedAt           int64  `json:"updated_at"`
 }
 
@@ -154,6 +155,7 @@ type Daemon struct {
 	target           platform.Target
 	style            string
 	canceled         bool
+	deliveries       uint64
 	lastText         string
 	lastError        string
 	lastASRKind      string
@@ -291,6 +293,7 @@ func (d *Daemon) snapshotUnlocked() StateSnapshot {
 		PostProcessEnabled:  d.cfg.PostProcess.Enabled,
 		PostProcessModel:    d.cfg.PostProcess.ResolvedModel(),
 		PostProcessDegraded: d.cleanupDegradedLocked(d.cfg.PostProcess),
+		Deliveries:          d.deliveries,
 		LastText:            d.lastText,
 		LastError:           strings.TrimSpace(d.lastError + " " + d.hotkeyErr),
 		LastLatencyMs:       d.lastLatencyMs,
@@ -988,6 +991,8 @@ func (d *Daemon) finishTranscription(ctx context.Context, cancel context.CancelF
 			d.mu.Lock()
 			d.lastError = msg
 			d.mu.Unlock()
+		} else {
+			d.countDelivery()
 		}
 		if msg != "" {
 			d.notifyTranscriptionError(msg, cfg.Sounds)
@@ -1002,9 +1007,12 @@ func (d *Daemon) finishTranscription(ctx context.Context, cancel context.CancelF
 	if copyErr != nil {
 		fmt.Fprintf(os.Stderr, "[cantrip] copy recovered text: %v\n", copyErr)
 		deliveryErr = "Could not copy recovered text to the clipboard. " + keptHint
-	} else if err := resolveRecording(retryPath); err != nil {
-		fmt.Fprintf(os.Stderr, "[cantrip] mark retried recording resolved: %v\n", err)
-		deliveryErr = fmt.Sprintf("Recovered dictation copied to the clipboard, but Cantrip could not mark the WAV as resolved. Inspect %s while idle.", d.recordingsDir)
+	} else {
+		d.countDelivery()
+		if err := resolveRecording(retryPath); err != nil {
+			fmt.Fprintf(os.Stderr, "[cantrip] mark retried recording resolved: %v\n", err)
+			deliveryErr = fmt.Sprintf("Recovered dictation copied to the clipboard, but Cantrip could not mark the WAV as resolved. Inspect %s while idle.", d.recordingsDir)
+		}
 	}
 	if deliveryErr != "" {
 		d.mu.Lock()
@@ -1014,6 +1022,13 @@ func (d *Daemon) finishTranscription(ctx context.Context, cancel context.CancelF
 		return
 	}
 	d.emitNotify("cantrip", "Recovered dictation copied to the clipboard; audio kept as a .wav.saved file")
+}
+
+// The change to idle that follows publishes the count.
+func (d *Daemon) countDelivery() {
+	d.mu.Lock()
+	d.deliveries++
+	d.mu.Unlock()
 }
 
 // retainRecording is called with d.mu held when an original dictation commits.
