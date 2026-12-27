@@ -104,6 +104,8 @@ Item {
       from = runes[0]
       rune = 0
       beat = 1
+      ended = 1
+      landed = 1
       power = active ? 1 : 0
     } else if (active) {
       spell = 0
