@@ -11,7 +11,7 @@ final class RuneSpellTests: XCTestCase {
     @MainActor
     func testTheRuneStandsUprightInsideFlippedAndOrdinaryViews() throws {
         let frame = NSRect(x: 0, y: 0, width: 40, height: 24)
-        for parent in [NSView(frame: frame), FlippedView(frame: frame)] {
+        for parent in [NSView(frame: frame), FlippedView(frame: frame), NSButton(frame: frame)] {
             let (window, root, spell) = host(in: parent)
             let layer = try XCTUnwrap(root.layer)
             let top = spell.stage.convert(CGPoint(x: 10, y: 0), to: layer)
@@ -45,8 +45,17 @@ final class RuneSpellTests: XCTestCase {
         root.wantsLayer = true
         window.contentView = root
         root.addSubview(parent)
+        // Join a view that is already on screen, as in the menu bar. AppKit turns those layers over after layout.
+        window.orderBack(nil)
+        window.displayIfNeeded()
+        spell.translatesAutoresizingMaskIntoConstraints = false
         parent.addSubview(spell)
-        root.layoutSubtreeIfNeeded()
+        NSLayoutConstraint.activate([
+            spell.centerXAnchor.constraint(equalTo: parent.centerXAnchor),
+            spell.centerYAnchor.constraint(equalTo: parent.centerYAnchor),
+        ])
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
         return (window, root, spell)
     }
 

@@ -117,17 +117,14 @@ final class RuneSpellView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    /// AppKit keeps y pointing down for the layers, whatever view holds this one.
+    override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { Self.size }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func layout() {
         super.layout()
-        guard let layer else { return }
-        withoutActions {
-            // A flipped superview has already turned the layers over.
-            stage.isGeometryFlipped = !layer.contentsAreFlipped()
-            stage.position = CGPoint(x: bounds.midX, y: bounds.midY)
-        }
+        withoutActions { stage.position = CGPoint(x: bounds.midX, y: bounds.midY) }
     }
 
     override func viewDidMoveToWindow() {
